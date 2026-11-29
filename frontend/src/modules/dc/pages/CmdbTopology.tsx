@@ -21,34 +21,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../../../lib/api';
 import CiRelationExplorer from '../components/CiRelationExplorer';
-
-type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'os';
-
-interface RelNode {
-  key: string;
-  id?: number;
-  class: string;
-  name: string;
-  ip?: string;
-  status?: string;
-  dup: boolean;
-  children: number;
-  parents: number;
-  axes: RelAxis[];
-  dims?: { network?: string; host?: string; storage?: string };
-  netObserverCount?: number;
-  netLayer?: number;
-  netVia?: { host: string; switchName?: string; port?: string };
-}
-
-interface RelEdge {
-  from: string;
-  to: string;
-  axis: RelAxis;
-  relation: string;
-  origin: 'itop' | 'observed' | 'topology' | 'local';
-  exact: boolean;
-}
+// 类型从组件导入 —— 单一来源。
+// 这里曾自己复制一份 RelNode/RelEdge/RelAxis，结果 2026-11-29 移除 os 轴时
+// 两处漂移，编译报「Two different types with this name exist, but they are
+// unrelated」。同一份形状定义不该有两处。
+import type { RelAxis, RelEdge, RelNode } from '../components/CiRelationExplorer';
 
 interface RelGraph {
   generatedAt: string;
@@ -66,7 +43,7 @@ interface RelGraph {
 const CLASS_LABEL: Record<string, string> = {
   Server: '物理服务器', VirtualMachine: '虚拟机', Hypervisor: '虚拟化宿主',
   DBServer: '数据库实例', NetworkDevice: '网络设备', StorageSystem: '存储系统',
-  Rack: '机柜', Location: '机房', OsHost: '操作系统', PDU: 'PDU', UPS: 'UPS',
+  Rack: '机柜', Location: '机房', PDU: 'PDU', UPS: 'UPS',
 };
 
 // --- 三级导航（企业 → 机房 → 机柜），对应 GET /dc/hierarchy ---

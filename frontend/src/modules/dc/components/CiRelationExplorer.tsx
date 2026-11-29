@@ -21,9 +21,14 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-export type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'os';
+/**
+ * 关系轴。2026-11-29 方案 A 后 **没有 os 轴** ——
+ * OS 从「独立节点」改为「设备属性」（RelNode.osFamily / osVersion）。
+ * 旧实现的 226 条 os 边里 189 条是同名镜像（同一台机器画两遍）。
+ */
+export type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack';
 
-interface RelNode {
+export interface RelNode {
   key: string;
   class: string;
   name: string;
@@ -37,9 +42,18 @@ interface RelNode {
   netObserverCount?: number;
   netLayer?: number;
   netVia?: { host: string; switchName?: string; port?: string };
+  /**
+   * 操作系统（方案 A：设备属性，不是独立节点）
+   *
+   * 来自 iTop 的 Server.osfamily_name / osversion_name，由 cipipe 从
+   * Zabbix 的 system.sw.os / system.uname 解析后写入。
+   * 只有大类没有版本时（模板兜底）osVersion 为空。
+   */
+  osFamily?: string;
+  osVersion?: string;
 }
 
-interface RelEdge {
+export interface RelEdge {
   from: string;
   to: string;
   axis: RelAxis;
@@ -54,7 +68,6 @@ const AXIS_COLOR: Record<RelAxis, string> = {
   storage: '#993C1D',
   db: '#185FA5',
   rack: '#888780',
-  os: '#3B6D11',
 };
 
 const AXIS_LABEL: Record<RelAxis, string> = {
@@ -63,14 +76,12 @@ const AXIS_LABEL: Record<RelAxis, string> = {
   storage: '存储轴',
   db: '数据库',
   rack: '位置',
-  os: '运行层',
 };
 
 const CLASS_STYLE: Record<string, { fill: string; stroke: string; text: string }> = {
   Server: { fill: '#E6F1FB', stroke: '#185FA5', text: '#042C53' },
   Hypervisor: { fill: '#EEEDFE', stroke: '#534AB7', text: '#26215C' },
   VirtualMachine: { fill: '#E1F5EE', stroke: '#0F6E56', text: '#04342C' },
-  OsHost: { fill: '#EAF3DE', stroke: '#3B6D11', text: '#173404' },
   DBServer: { fill: '#FAEEDA', stroke: '#854F0B', text: '#412402' },
   NetworkDevice: { fill: '#FBEAF0', stroke: '#993556', text: '#4B1528' },
   StorageSystem: { fill: '#FAECE7', stroke: '#993C1D', text: '#4A1B0C' },
@@ -86,7 +97,6 @@ const CLASS_LABEL: Record<string, string> = {
   Server: '物理服务器',
   Hypervisor: '虚拟化宿主',
   VirtualMachine: '虚拟机',
-  OsHost: '操作系统',
   DBServer: '数据库实例',
   NetworkDevice: '网络设备',
   StorageSystem: '存储系统',
@@ -208,7 +218,7 @@ export default function CiRelationExplorer({
    *   rack     设备 → 机柜           （机柜是父）
    *   storage  卷 → 存储系统         （存储系统是父）
    *   db       实例 → 承载对象       （承载对象是父）
-   * 唯一的例外是 os 轴：`设备 → OsHost`，OS 跑在设备上，**设备才是父**。
+   * （2026-11-29 起没有 os 轴了：OS 改为设备属性，见下方注释。）
    *
    * 为什么必须区分（2026-11-29 用户反馈「网络设备-网络设备-服务器-机柜」）：
    *   旧版把每条边无向地当子项展开，于是从交换机出发会经由「机柜」这个**父**
@@ -222,7 +232,9 @@ export default function CiRelationExplorer({
     for (const e of edges) {
       if (!activeAxes.has(e.axis)) continue;
       if (isVirtualForPort(e)) continue;
-      const [p, c] = e.axis === 'os' ? [e.from, e.to] : [e.to, e.from];
+      // 所有轴统一：`from=自己 → to=上级`，所以父是 to、子是 from。
+      // （2026-11-29 前 os 轴是唯一的反例，它已随方案 A 移除。）
+      const [p, c] = [e.to, e.from];
       if (!nodeByKey.has(p) || !nodeByKey.has(c) || p === c) continue;
       const arr = m.get(p) ?? [];
       if (!arr.some(x => x.child === c)) arr.push({ child: c, axis: e.axis, edge: e });
@@ -239,8 +251,8 @@ export default function CiRelationExplorer({
     for (let i = 0; i < 8; i++) {
       const link = (adj.get(cur) ?? []).find(l => l.dir === 'up');
       if (!link) break;
-      // 只沿「父」方向：network/host/rack/storage/db 的 to 是父；os 的 from 是父
-      const parentKey = link.axis === 'os' ? link.edge.from : link.edge.to;
+      // 只沿「父」方向：所有轴的 to 都是父
+      const parentKey = link.edge.to;
       if (parentKey === cur || seen.has(parentKey)) break;
       if (!nodeByKey.has(parentKey)) break;
       seen.add(parentKey);
@@ -905,7 +917,12 @@ export default function CiRelationExplorer({
                   return (
                     <g key={t.key} data-node="1" style={{ cursor: 'pointer' }}>
                       <title>
-                        {`${clsLabel} · ${t.node.name}${t.node.ip ? ` · ${t.node.ip}` : ''}\n双击：以此为中心 ｜ 单击：看平级列表`}
+                        {`${clsLabel} · ${t.node.name}`
+                          + (t.node.ip ? ` · ${t.node.ip}` : '')
+                          + (t.node.osFamily
+                              ? `\n操作系统：${t.node.osFamily}${t.node.osVersion ? ' ' + t.node.osVersion : ''}`
+                              : '')
+                          + '\n双击：以此为中心 ｜ 单击：看平级列表'}
                       </title>
                       <rect
                         x={t.x} y={t.y - NODE_H / 2}
@@ -923,6 +940,20 @@ export default function CiRelationExplorer({
                       <text x={t.x + 12} y={t.y - 6} fontSize={10.5} fill={st.text} style={{ pointerEvents: 'none' }}>
                         {clsLabel}
                       </text>
+                      {/* OS 徽章（方案 A：OS 是设备属性，不再占一个节点）。
+                          右对齐到框内，用强调色区分「这是属性不是类型」。
+                          只有 Server 有 —— 交换机/存储/DB 实例本就不该有 OS。 */}
+                      {t.node.osFamily && (
+                        <text
+                          x={t.x + NODE_W - 8} y={t.y - 6}
+                          textAnchor="end" fontSize={9.5}
+                          fill="#185FA5"
+                          style={{ pointerEvents: 'none', fontWeight: 500 }}
+                        >
+                          {t.node.osFamily}
+                          {t.node.osVersion ? ` ${t.node.osVersion}` : ''}
+                        </text>
+                      )}
                       <text
                         x={t.x + 12} y={t.y + 9}
                         fontSize={11.5} fill={st.text} fontWeight={isRoot ? 500 : 400}
@@ -975,6 +1006,15 @@ export default function CiRelationExplorer({
                 {CLASS_LABEL[focusNode.class] ?? focusNode.class}
                 {focusNode.ip ? ` · ${focusNode.ip}` : ''}
               </div>
+              {focusNode.osFamily && (
+                <div style={{ fontSize: 11, marginBottom: 2 }}>
+                  <span style={{ color: '#9ca3af' }}>操作系统：</span>
+                  <span style={{ color: '#185FA5', fontWeight: 500 }}>
+                    {focusNode.osFamily}
+                    {focusNode.osVersion ? ` ${focusNode.osVersion}` : ''}
+                  </span>
+                </div>
+              )}
               <div style={{ fontSize: 11, color: '#9ca3af' }}>
                 共 {totalFocus} 条平级关系{focusKey === center ? '（当前中心）' : ''}
               </div>

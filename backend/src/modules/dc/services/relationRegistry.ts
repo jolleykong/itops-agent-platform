@@ -117,7 +117,10 @@ export function parentRulesFor(cls: string): ParentRule[] {
 const BASE_FIELDS = ['name', 'status'];
 
 const EXTRA_FIELDS: Record<string, string[]> = {
-  Server: ['managementip', 'brand_name', 'model_name', 'serialnumber'],
+  // osfamily_name / osversion_name：OS 作为设备属性（2026-11-29 方案 A）。
+  // 由 cipipe 治理后写 iTop 的 osfamily_id / osversion_id，这里读友好名用于徽章显示。
+  Server: ['managementip', 'brand_name', 'model_name', 'serialnumber',
+           'osfamily_name', 'osversion_name'],
   Hypervisor: ['managementip'],
   VirtualMachine: ['managementip', 'osfamily_name'],
   DBServer: [],
@@ -152,5 +155,4 @@ export const AXIS_META: Record<RelAxis, { label: string; desc: string }> = {
   host: { label: '宿主轴', desc: '虚拟机 → 虚拟化宿主 → 物理机' },
   db: { label: '数据库', desc: '数据库实例 → 承载对象' },
   rack: { label: '位置', desc: '设备 → 所在机柜 → 所在机房' },
-  os: { label: '运行层', desc: '物理机 → 操作系统（Zabbix）' },
 };

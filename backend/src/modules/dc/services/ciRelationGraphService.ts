@@ -78,6 +78,15 @@ export interface RelNode {
   dims: { network?: string; host?: string; storage?: string };
   /** 网络轴：观测到本机的交换机数量（>1 表示多源观测，接入点不唯一） */
   netObserverCount?: number;
+  /**
+   * 操作系统（方案 A：设备属性，不是独立节点）
+   *
+   * 来源：iTop 的 Server.osfamily_id / osversion_id，由 cipipe 从
+   * Zabbix 的 system.sw.os / system.uname 解析后写入（见 cipipe/osmap.py）。
+   * `Linux` 这类只有大类、没有版本时 osVersion 为空 —— 模板兜底的结果。
+   */
+  osFamily?: string;
+  osVersion?: string;
   /** 网络轴层级：交换机为 CDP 层级（0=核心/出口）；终端设备为其接入交换机层级+1 */
   netLayer?: number;
   /**
@@ -106,6 +115,13 @@ export interface RelStats {
   /** 剔除残渣后的 iTop 原生对象数（不含 OS 层虚拟类） */
   total: number;
   /** OS 层节点数（Zabbix 主机，虚拟类，非 iTop CI） */
+  /**
+   * 虚拟 OS 节点数。
+   *
+   * @deprecated 2026-11-29 方案 A 后恒为 0 —— OS 改为设备属性
+   * （RelNode.osFamily / osVersion），不再造 OsHost 虚拟节点。
+   * 字段保留是为了兼容 cmdb-portal 两个老页面（它们还在读这个键）。
+   */
   osNodes: number;
   /** 残渣数 */
   dupCount: number;
@@ -317,10 +333,22 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
       continue;
     }
     const key = nodeKey(r.class, r.name);
-    nodes.set(key, {
+    // OS 属性（方案 A）：iTop 的 Server 对象自带 osfamily_name / osversion_name
+    // （由 fieldsForClass 请求，值来自 cipipe 治理后写入的 osfamily_id/osversion_id）。
+    // 只有 Server 类有这个字段 —— 交换机/存储/DB 实例没有，不该有。
+    const node: RelNode = {
       key, id: r.id, class: r.class, name: r.name, ip: r.ip, status: r.status,
       dup: isDupResidue(r.name), children: 0, parents: 0, axes: [], dims: {},
-    });
+    };
+    if (r.class === 'Server') {
+      const fam = fieldStr(r.fields, 'osfamily_name');
+      const ver = fieldStr(r.fields, 'osversion_name');
+      if (fam) {
+        node.osFamily = fam;
+        node.osVersion = ver;
+      }
+    }
+    nodes.set(key, node);
   }
 
   // ── 边集合 ──
@@ -477,42 +505,17 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
     if (n) n.netLayer = l;
   }
 
-  // ── 运行层（os 轴）：物理机 → 操作系统（本地 Zabbix 主机表）──
-  try {
-    const osRows = db
-      .prepare(
-        `SELECT name, ip_address, os FROM servers
-         WHERE length(name) >= 3
-           AND name NOT LIKE 'svr-MGMT-%' AND name NOT LIKE 'svr-iLo-%'
-           AND name NOT LIKE 'svr-idrac-%' AND name NOT LIKE 'svr-bmc-%'
-           AND name NOT LIKE 'svr-imm-%'`,
-      )
-      .all() as { name: string; ip_address: string | null; os: string | null }[];
-
-    for (const r of osRows) {
-      const k = nodeKey('OsHost', r.name);
-      if (nodes.has(k)) continue;
-      nodes.set(k, {
-        key: k, class: 'OsHost', name: r.name, ip: r.ip_address ?? undefined,
-        status: undefined, dup: false, children: 0, parents: 0, axes: [], dims: {},
-      });
-    }
-
-    for (const r of raw) {
-      if (r.class !== 'Server') continue;
-      if (isBandManagementName(r.name)) continue;
-      const selfKey = nodeKey(r.class, r.name);
-      if (!nodes.has(selfKey)) continue;
-      const suffix = hardwareOsSuffix(r.name);
-      if (!suffix) continue;
-      for (const o of osRows) {
-        if (!osNameMatchesHost(o.name, suffix) && !r.name.includes(`-${o.name}`)) continue;
-        addEdge(selfKey, nodeKey('OsHost', o.name), 'os', '操作系统（Zabbix）', 'local', false);
-      }
-    }
-  } catch (err) {
-    logger.warn(`ciRelationGraph: OS 层匹配失败 ${(err as Error).message}`);
-  }
+  // ── 运行层：OS 作为**设备属性**，不再是独立节点 ──
+  //
+  // 2026-11-29 方案 A 改造。旧实现从本地 servers 表造 OsHost 虚拟节点，
+  // 再用「名字后缀匹配」把 Server 连过去，实测 226 条边里 189 条（83%）
+  // 是**同名镜像**（`Server:10.0.20.20 → OsHost:10.0.20.20` 名字一字不差），
+  // 等于把同一台机器在图上画了两遍；还出现过 `OA数据库-1 ↔ OA数据库-2`
+  // 互为关联的环。
+  //
+  // 现在 OS 由 cipipe 治理后写入 iTop 的 Server.osfamily_id / osversion_id，
+  // 这里只把这两个字段**读出来挂在节点上**，前端显示成徽章。
+  // OS 没有生命周期、没有位置、没有责任人 —— 它是属性，不是资产。
 
   // ── 计数与轴归属 ──
   const nodeList = [...nodes.values()];
@@ -583,7 +586,6 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
     network: nativeNodes.filter(n => n.axes.includes('network')).length,
     db: nativeNodes.filter(n => n.axes.includes('db')).length,
     rack: nativeNodes.filter(n => n.axes.includes('rack')).length,
-    os: nativeNodes.filter(n => n.axes.includes('os')).length,
   };
 
   // ── 网络轴根源聚合 ──
