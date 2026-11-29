@@ -10,7 +10,9 @@
  *
  * 三个关键设计：
  *   1. tidy tree：后序遍历算子树高度 → 前序分配 y，保证兄弟不重叠、父节点居中。
- *   2. 折叠：单节点子项超过 MAX_VISIBLE 只画前几个，其余提示「+N 项见右侧」。
+ *   2. 全画 + 折叠：子项**全部**画出来（旧版截断到 6 个，右侧却说「还有 N 项」，
+ *      图上根本没有，用户以为有开关没打开）。数量多时靠「深度」和单节点
+ *      −/+ 按钮控制，而不是偷偷截断。
  *   3. 平级列表：点任意节点，右侧按其关系轴分组列出**全部**关系（含被树折叠的），
  *      列表项可点击直接以它为中心重定 —— 树看结构，列表看清单。
  *
@@ -96,7 +98,6 @@ const NODE_W = 172;
 const NODE_H = 32;
 const GAP_X = 66;
 const GAP_Y = 7;
-const MAX_VISIBLE = 6;
 const PAD = 36;
 
 interface LayoutNode {
@@ -106,7 +107,6 @@ interface LayoutNode {
   axis: RelAxis | null;
   parent: LayoutNode | null;
   children: LayoutNode[];
-  hiddenCount: number;
   subtreeH: number;
   x: number;
   y: number;
@@ -130,6 +130,17 @@ export default function CiRelationExplorer({
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  /**
+   * 只显示物理端口接入 —— 隐藏 VlNNN（SVI/广播域）的 network 边。
+   *
+   * 为什么需要（2026-11-29 实测）：ARP 采的是交换机 **SVI** 的 ARP 表，
+   * 只能证明「这台机器在 VLAN 500 这个广播域里」。实测 1129 个 IP 全部被
+   * 2–11 台交换机同时看到，于是 CMDB 里一台服务器被"接"到 7 台交换机上，
+   * 邻接表 414 条是 VlNNN、只有 23 条是真物理端口。
+   * 这会让图里一个交换机挂几十台设备、层级完全失控。
+   * 物理端口（Gi/Te/Ethernet）是 FDB 定位出来的真接入，才是可信的拓扑。
+   */
+  const [physOnly, setPhysOnly] = useState(false);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const [canvasSize, setCanvasSize] = useState({ w: 900, h: 620 });
@@ -137,10 +148,18 @@ export default function CiRelationExplorer({
   const nodeByKey = useMemo(() => new Map(nodes.map(n => [n.key, n])), [nodes]);
 
   /** 邻接表（只保留启用轴） */
+  /** VlNNN 是 SVI/广播域观测，不是物理接入 —— physOnly 时剔除 */
+  const isVirtualForPort = useCallback((e: RelEdge) => {
+    if (!physOnly || e.axis !== 'network') return false;
+    return /^[Vv]l\d+/.test(e.relation) || /[Vv]l\d+/.test(e.relation);
+  }, [physOnly]);
+
+  /** 无向邻接（右侧平级列表用；树只用有方向的 child） */
   const adj = useMemo(() => {
     const m = new Map<string, { other: string; axis: RelAxis; edge: RelEdge; dir: 'up' | 'down' }[]>();
     for (const e of edges) {
       if (!activeAxes.has(e.axis)) continue;
+      if (isVirtualForPort(e)) continue;
       const a = m.get(e.from) ?? [];
       a.push({ other: e.to, axis: e.axis, edge: e, dir: 'up' });
       m.set(e.from, a);
@@ -151,17 +170,92 @@ export default function CiRelationExplorer({
     return m;
   }, [edges, activeAxes]);
 
+  /**
+   * 有方向的父子关系 —— 这是分层正确的关键。
+   *
+   * 后端的边一律写成 `from=自己 → to=上级`（见 relationRegistry 的 PARENT_RULES）：
+   *   network  设备 → 交换机         （交换机是父）
+   *   host     VM → Hypervisor → Server（逐级向上）
+   *   rack     设备 → 机柜           （机柜是父）
+   *   storage  卷 → 存储系统         （存储系统是父）
+   *   db       实例 → 承载对象       （承载对象是父）
+   * 唯一的例外是 os 轴：`设备 → OsHost`，OS 跑在设备上，**设备才是父**。
+   *
+   * 为什么必须区分（2026-11-29 用户反馈「网络设备-网络设备-服务器-机柜」）：
+   *   旧版把每条边无向地当子项展开，于是从交换机出发会经由「机柜」这个**父**
+   *   再反向展开出机柜里的其它设备，形成
+   *       交换机 → 机柜 → 另一台交换机
+   *   这种往回绕的路径。机柜是「容器/归属」，一旦作为中转，整张图就乱了。
+   *   现在树只朝**子**方向生长：机柜作为父不再展开出兄弟设备。
+   */
+  const children = useMemo(() => {
+    const m = new Map<string, { child: string; axis: RelAxis; edge: RelEdge }[]>();
+    for (const e of edges) {
+      if (!activeAxes.has(e.axis)) continue;
+      if (isVirtualForPort(e)) continue;
+      const [p, c] = e.axis === 'os' ? [e.from, e.to] : [e.to, e.from];
+      if (!nodeByKey.has(p) || !nodeByKey.has(c) || p === c) continue;
+      const arr = m.get(p) ?? [];
+      if (!arr.some(x => x.child === c)) arr.push({ child: c, axis: e.axis, edge: e });
+      m.set(p, arr);
+    }
+    return m;
+  }, [edges, activeAxes, nodeByKey, isVirtualForPort]);
+
+  /** 上溯链：从该节点一路向上（父），用于顶部提示「它在哪一层」 */
+  const ancestorsOf = useCallback((key: string) => {
+    const out: { key: string; axis: RelAxis; relation: string }[] = [];
+    const seen = new Set<string>([key]);
+    let cur = key;
+    for (let i = 0; i < 8; i++) {
+      const link = (adj.get(cur) ?? []).find(l => l.dir === 'up');
+      if (!link) break;
+      // 只沿「父」方向：network/host/rack/storage/db 的 to 是父；os 的 from 是父
+      const parentKey = link.axis === 'os' ? link.edge.from : link.edge.to;
+      if (parentKey === cur || seen.has(parentKey)) break;
+      if (!nodeByKey.has(parentKey)) break;
+      seen.add(parentKey);
+      out.push({ key: parentKey, axis: link.axis, relation: link.edge.relation });
+      cur = parentKey;
+    }
+    return out;
+  }, [adj, nodeByKey]);
+
   /** 无中心时选连接最多的 CI */
   const defaultCenter = useMemo(() => {
-    let best: { key: string; n: number } | null = null;
+    // 选默认中心的三条约束（都来自实测踩坑）：
+    //   ① 不选度最高的 —— 那通常是交换机（接上百台设备），一开图 200+ 节点
+    //   ② 必须**有子节点** —— 否则开图只有一个孤零零的方块（第一次改完就这样）
+    //   ③ 子节点数在 2..10 之间 —— 有内容但不爆炸
+    const kidCount = (k: string) => (children.get(k) ?? []).length;
+    let pick: { key: string; n: number } | null = null;
+    let weak: { key: string; n: number } | null = null;
+    let fallback: { key: string; n: number } | null = null;
     for (const n of nodes) {
       const deg = (adj.get(n.key) ?? []).length;
-      if (!best || deg > best.n) best = { key: n.key, n: deg };
+      const kids = kidCount(n.key);
+      if (!fallback || deg > fallback.n) fallback = { key: n.key, n: deg };
+      if (kids >= 1 && (!weak || kids > weak.n)) weak = { key: n.key, n: kids };
+      if (kids >= 2 && kids <= 10 && (!pick || kids > pick.n)) pick = { key: n.key, n: kids };
     }
-    return best?.key;
-  }, [nodes, adj]);
+    return (pick ?? weak ?? fallback)?.key;
+  }, [nodes, adj, children]);
 
-  const center = centerKey && nodeByKey.has(centerKey) ? centerKey : defaultCenter;
+  /**
+   * 自动中心**只定一次**。
+   *
+   * 踩坑（2026-11-29）：defaultCenter 依赖 children，而 children 随「只看物理端口」
+   * 过滤重算 —— 结果一勾选，中心节点就从机柜跳到某台交换机，整张图瞬间换掉。
+   * 过滤只该改「看到多少」，不该改「从哪看」。
+   */
+  const [autoCenter, setAutoCenter] = useState<string | null>(null);
+  useEffect(() => {
+    if (!autoCenter && !centerKey && defaultCenter) setAutoCenter(defaultCenter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultCenter]);
+  const center = centerKey && nodeByKey.has(centerKey)
+    ? centerKey
+    : (autoCenter && nodeByKey.has(autoCenter) ? autoCenter : defaultCenter);
 
   /** 建树 + tidy 布局 */
   const layout = useMemo(() => {
@@ -172,21 +266,22 @@ export default function CiRelationExplorer({
       const n = nodeByKey.get(key);
       const ln: LayoutNode = {
         key, node: n as RelNode, depth: d, axis, parent,
-        children: [], hiddenCount: 0, subtreeH: NODE_H, x: 0, y: 0,
+        children: [], subtreeH: NODE_H, x: 0, y: 0,
       };
       if (!n || d >= depth || collapsed.has(key)) return ln;
 
-      // 子项按轴分组排序，同轴相邻，视觉成块
-      const links = (adj.get(key) ?? [])
-        .filter(l => !visited.has(l.other))
-        .sort((a, b) => a.axis.localeCompare(b.axis) || a.other.localeCompare(b.other));
+      // 只沿「子」方向生长（机柜/交换机这类父节点不会被当成中转站）。
+      // 不截断：能画多少画多少 —— 之前限制 6 个，导致右侧说「还有 N 项」但图上
+      // 根本没有，用户以为有开关没打开（2026-11-29 反馈）。
+      // 节点多时靠「深度」和单节点折叠按钮控制，而不是偷偷截断。
+      const links = (children.get(key) ?? [])
+        .filter(l => !visited.has(l.child))
+        .sort((x, y) => x.axis.localeCompare(y.axis) || x.child.localeCompare(y.child));
 
-      const keep = links.slice(0, MAX_VISIBLE);
-      ln.hiddenCount = Math.max(0, links.length - keep.length);
-      for (const l of keep) {
-        if (visited.has(l.other)) continue;
-        visited.add(l.other);
-        ln.children.push(build(l.other, d + 1, l.axis, ln));
+      for (const l of links) {
+        if (visited.has(l.child)) continue;
+        visited.add(l.child);
+        ln.children.push(build(l.child, d + 1, l.axis, ln));
       }
       return ln;
     };
@@ -219,7 +314,7 @@ export default function CiRelationExplorer({
     const walk = (t: LayoutNode) => { all.push(t); t.children.forEach(walk); };
     walk(root);
     return { root, all };
-  }, [center, depth, adj, nodeByKey, collapsed]);
+  }, [center, depth, children, nodeByKey, collapsed]);
 
   /** 世界尺寸（布局坐标系） */
   const world = useMemo(() => {
@@ -399,6 +494,25 @@ export default function CiRelationExplorer({
           );
         })}
 
+        <label
+          title="VlNNN 是交换机 SVI 上的 ARP 观测（同广播域），不是物理接入。勾上只看 FDB 定位出的真实物理端口。"
+          style={{
+            display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, cursor: 'pointer',
+            color: physOnly ? '#0F6E56' : '#9ca3af', marginLeft: 4,
+            border: `1px solid ${physOnly ? '#0F6E56' : '#e5e7eb'}`,
+            borderRadius: 6, padding: '3px 8px',
+            background: physOnly ? '#0F6E5614' : '#fff',
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={physOnly}
+            onChange={e => setPhysOnly(e.target.checked)}
+            style={{ margin: 0, width: 12, height: 12 }}
+          />
+          只看物理端口
+        </label>
+
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
           <button className="btn" style={{ fontSize: 11.5 }} onClick={() => setZoom(z => Math.min(2.5, z * 1.2))}>放大</button>
           <button className="btn" style={{ fontSize: 11.5 }} onClick={() => setZoom(z => Math.max(0.15, z * 0.83))}>缩小</button>
@@ -481,7 +595,7 @@ export default function CiRelationExplorer({
                   const isCollapsed = collapsed.has(t.key);
                   const short = t.node.name.length > 21 ? `${t.node.name.slice(0, 20)}…` : t.node.name;
                   const clsLabel = CLASS_LABEL[t.node.class] ?? t.node.class;
-                  const hasKids = t.children.length > 0 || t.hiddenCount > 0;
+                  const hasKids = t.children.length > 0;
                   return (
                     <g key={t.key} data-node="1" style={{ cursor: 'pointer' }}>
                       <title>
@@ -522,15 +636,6 @@ export default function CiRelationExplorer({
                           </text>
                         </g>
                       )}
-                      {t.hiddenCount > 0 && !isCollapsed && (
-                        <text
-                          x={t.x + NODE_W + 24} y={t.y}
-                          fontSize={10.5} fill="#9ca3af" dominantBaseline="central"
-                          style={{ pointerEvents: 'none' }}
-                        >
-                          +{t.hiddenCount} 项见右侧
-                        </text>
-                      )}
                     </g>
                   );
                 })}
@@ -562,6 +667,32 @@ export default function CiRelationExplorer({
               <div style={{ fontSize: 11, color: '#9ca3af' }}>
                 共 {totalFocus} 条平级关系{focusKey === center ? '（当前中心）' : ''}
               </div>
+              {/* 上溯链：把「它在哪一层」直接写出来，避免看图猜层级 */}
+              {(() => {
+                const anc = ancestorsOf(focusNode.key);
+                if (anc.length === 0) return (
+                  <div style={{ fontSize: 11, color: '#0F6E56', marginTop: 6 }}>
+                    层级根：无上级关系
+                  </div>
+                );
+                return (
+                  <div style={{ fontSize: 11, color: '#6b7280', marginTop: 6, lineHeight: 1.7 }}>
+                    <span style={{ color: '#9ca3af' }}>上级链：</span>
+                    {anc.map(a => (
+                      <span key={a.key}>
+                        <span
+                          onClick={() => centerOn(a.key)}
+                          style={{ color: AXIS_COLOR[a.axis], cursor: 'pointer', textDecoration: 'underline dotted' }}
+                        >
+                          {nodeByKey.get(a.key)?.name ?? a.key}
+                        </span>
+                        <span style={{ color: '#c7cbd1' }}> ← </span>
+                      </span>
+                    ))}
+                    <span style={{ color: '#374151' }}>当前</span>
+                  </div>
+                );
+              })()}
               {focusNode.netVia && (
                 <div style={{ fontSize: 11, color: '#0F6E56', marginTop: 6, lineHeight: 1.6 }}>
                   网络位置（经宿主推导）：<br />
