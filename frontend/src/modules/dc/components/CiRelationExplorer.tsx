@@ -139,7 +139,16 @@ export default function CiRelationExplorer({
     setCenterKey(key);
     onCenterChange?.(key);
   };
-  const [depth, setDepth] = useState(2);
+  // 展开深度（2026-11-29 改）
+  //
+  // 原本硬编码 1..4 按钮，而真实数据最深有 6 层（机房 → 机柜 → 交换机 → 上联交换机
+  // → 另一台交换机 → 存储 → 卷），4 层把后半段截掉了，用户看不到完整链路。
+  // 现在上限由**数据实际深度**决定，并提供「全部」一次展开到底。
+  //
+  // 为什么仍保留按钮而不是直接全展开：
+  //   实测来广营机房全展开是 630 个节点，画布高约 3 万像素，首屏渲染明显变慢。
+  //   让用户按需加深，比每次都全量渲染更好用。
+  const [depth, setDepth] = useState<number | 'all'>(2);
   const [activeAxes, setActiveAxes] = useState<Set<RelAxis>>(
     new Set(['host', 'network', 'storage', 'db', 'rack', 'os'] as RelAxis[]),
   );
@@ -280,6 +289,47 @@ export default function CiRelationExplorer({
     ? centerKey
     : (autoCenter && nodeByKey.has(autoCenter) ? autoCenter : defaultCenter);
 
+  /**
+   * 从当前中心出发的**真实最大深度**（2026-11-29）。
+   *
+   * 用途：深度按钮上限不再硬编码 4。实测来广营机房最深 6 层
+   * （机房 → 机柜 → 交换机 → 上联 → 交换机 → 存储 → 卷），
+   * 木樨园只有 3 层，单机柜 3 层 —— 不同中心的实际深度差别很大，
+   * 按钮数量应该跟着数据走。
+   *
+   * 复杂度 O(可达节点数)，有 visited 去重，不会因环死循环。
+   */
+  const maxTreeDepth = useMemo(() => {
+    if (!center) return 1;
+    const visited = new Set<string>([center]);
+    let best = 0;
+    const walk = (key: string, d: number) => {
+      if (d > best) best = d;
+      if (d > 40) return;   // 防御：数据异常时不无限递归
+      for (const l of children.get(key) ?? []) {
+        if (visited.has(l.child)) continue;
+        visited.add(l.child);
+        walk(l.child, d + 1);
+        visited.delete(l.child);
+      }
+    };
+    walk(center, 0);
+    return Math.max(1, best);
+  }, [center, children]);
+
+  // 深度收敛：中心换了、数据比原深度浅时，把 depth 拉回到真实上限，
+  // 否则按钮区没有一个高亮项（例如原设 6 层，切到只有 3 层的机房）。
+  useEffect(() => {
+    if (typeof depth === 'number' && depth > maxTreeDepth) setDepth(maxTreeDepth);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maxTreeDepth]);
+
+  /**
+   * 'all' → 不限制（Infinity）。但**仍受数据真实深度约束** ——
+   * children 里没有更深的关系就自然停下，不会凭空多画。
+   */
+  const depthLimit = depth === 'all' ? Infinity : depth;
+
   /** 建树 + tidy 布局 */
   const layout = useMemo(() => {
     if (!center) return { root: null as LayoutNode | null, all: [] as LayoutNode[] };
@@ -291,7 +341,7 @@ export default function CiRelationExplorer({
         key, node: n as RelNode, depth: d, axis, parent,
         children: [], subtreeH: NODE_H, x: 0, y: 0,
       };
-      if (!n || d >= depth || collapsed.has(key)) return ln;
+      if (!n || d >= depthLimit || collapsed.has(key)) return ln;
 
       // 只沿「子」方向生长（机柜/交换机这类父节点不会被当成中转站）。
       // 不截断：能画多少画多少 —— 之前限制 6 个，导致右侧说「还有 N 项」但图上
@@ -337,7 +387,7 @@ export default function CiRelationExplorer({
     const walk = (t: LayoutNode) => { all.push(t); t.children.forEach(walk); };
     walk(root);
     return { root, all };
-  }, [center, depth, children, nodeByKey, collapsed]);
+  }, [center, depthLimit, children, nodeByKey, collapsed]);
 
   /** 世界尺寸（布局坐标系） */
   const world = useMemo(() => {
@@ -386,7 +436,7 @@ export default function CiRelationExplorer({
     const cy = canvasSize.h / 2 - (world.h / 2) * z - PAD;
     setPan({ x: 0, y: cy });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [center, depth, collapsed, canvasSize, world.w, world.h]);
+  }, [center, depthLimit, collapsed, canvasSize, world.w, world.h]);
 
   const onWheel = useCallback((ev: React.WheelEvent) => {
     ev.preventDefault();
@@ -483,16 +533,28 @@ export default function CiRelationExplorer({
         </div>
 
         <span style={{ fontSize: 12, color: '#6b7280' }}>深度</span>
-        {[1, 2, 3, 4].map(d => (
+        {/* 上限跟真实数据走：maxTreeDepth 由当前中心可达的最深层决定，
+            不再硬编码 1..4。界面最多列 6 个数字按钮（再多就挤不下），
+            超过 6 层时用「全部」一次到底。 */}
+        {Array.from({ length: Math.min(maxTreeDepth, 6) }, (_, i) => i + 1).map(d => (
           <button
             key={d}
             className={`btn${depth === d ? ' primary' : ''}`}
             style={{ fontSize: 11.5, padding: '4px 9px' }}
             onClick={() => setDepth(d)}
+            title={d === maxTreeDepth ? `最深 ${maxTreeDepth} 层（数据到此为止）` : `${d} 层`}
           >
-            {d} 层
+            {d}
           </button>
         ))}
+        <button
+          className={`btn${depth === 'all' ? ' primary' : ''}`}
+          style={{ fontSize: 11.5, padding: '4px 9px' }}
+          onClick={() => setDepth('all')}
+          title={`全部展开（本中心实际最深 ${maxTreeDepth} 层）`}
+        >
+          全部
+        </button>
 
         <span style={{ fontSize: 12, color: '#6b7280', marginLeft: 6 }}>维度</span>
         {(Object.keys(AXIS_LABEL) as RelAxis[]).map(a => {
@@ -647,7 +709,7 @@ export default function CiRelationExplorer({
                       >
                         {short}
                       </text>
-                      {(hasKids || isCollapsed) && t.depth > 0 && t.depth < depth && (
+                      {(hasKids || isCollapsed) && t.depth > 0 && t.depth < depthLimit && (
                         <g onClick={ev => { ev.stopPropagation(); toggleCollapse(t.key); }} style={{ cursor: 'pointer' }}>
                           <circle cx={t.x + NODE_W + 11} cy={t.y} r={8} fill="#fff" stroke="#c7cbd1" strokeWidth={0.8} />
                           <text
@@ -673,6 +735,11 @@ export default function CiRelationExplorer({
             <div style={{ marginBottom: 3 }}>
               {layout.all.length} 节点
               {collapsed.size > 0 && <span style={{ color: '#b45309' }}> · 已折叠 {collapsed.size}</span>}
+              {/* 全展开时节点数会到几百个，画布很长。明确报出来，
+                  免得用户以为卡住了 —— 实测来广营机房「全部」是 630 节点。 */}
+              {depth === 'all' && layout.all.length > 400 && (
+                <span style={{ color: '#b45309' }}> · 节点较多，可降深度或折叠分支</span>
+              )}
             </div>
             <div>双击节点 = 以此为中心 ｜ 点 −/+ 折叠 ｜ 拖拽平移 ｜ 滚轮缩放</div>
           </div>
