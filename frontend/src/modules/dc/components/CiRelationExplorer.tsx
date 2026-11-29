@@ -76,6 +76,8 @@ const CLASS_STYLE: Record<string, { fill: string; stroke: string; text: string }
   StorageSystem: { fill: '#FAECE7', stroke: '#993C1D', text: '#4A1B0C' },
   LogicalVolume: { fill: '#FAECE7', stroke: '#993C1D', text: '#4A1B0C' },
   Rack: { fill: '#F1EFE8', stroke: '#5F5E5A', text: '#2C2C2A' },
+  // 机房：位置链的根，用比机柜更深的灰蓝以示层级更高
+  Location: { fill: '#E8EDF3', stroke: '#3F5A73', text: '#1C2B38' },
   PDU: { fill: '#FAEEDA', stroke: '#BA7517', text: '#412402' },
   UPS: { fill: '#FAEEDA', stroke: '#BA7517', text: '#412402' },
 };
@@ -90,6 +92,7 @@ const CLASS_LABEL: Record<string, string> = {
   StorageSystem: '存储系统',
   LogicalVolume: '存储卷',
   Rack: '机柜',
+  Location: '机房',
   PDU: 'PDU',
   UPS: 'UPS',
 };
@@ -113,13 +116,29 @@ interface LayoutNode {
 }
 
 export default function CiRelationExplorer({
-  nodes, edges, initialKey,
+  nodes, edges, initialKey, centerKey: controlledCenter, onCenterChange,
 }: {
   nodes: RelNode[];
   edges: RelEdge[];
   initialKey?: string;
+  /**
+   * 受控中心（2026-11-29）。
+   *
+   * 为什么需要：看板要做「企业 → 机房 → 机柜」层级导航，上方下拉选中机房后
+   * 必须把画布中心切换到该机房节点。原组件只有 initialKey（仅初始化时生效），
+   * 下拉切换不会反映到画布上。
+   * 传了这个 prop 就走受控模式；不传则保持原来的自动选中心行为。
+   */
+  centerKey?: string | null;
+  onCenterChange?: (key: string) => void;
 }) {
-  const [centerKey, setCenterKey] = useState<string | null>(initialKey ?? null);
+  const [innerCenterKey, setCenterKey] = useState<string | null>(initialKey ?? null);
+  const controlled = controlledCenter !== undefined;
+  const centerKey = controlled ? controlledCenter ?? null : innerCenterKey;
+  const applyCenter = (key: string) => {
+    setCenterKey(key);
+    onCenterChange?.(key);
+  };
   const [depth, setDepth] = useState(2);
   const [activeAxes, setActiveAxes] = useState<Set<RelAxis>>(
     new Set(['host', 'network', 'storage', 'db', 'rack', 'os'] as RelAxis[]),
@@ -250,6 +269,10 @@ export default function CiRelationExplorer({
    */
   const [autoCenter, setAutoCenter] = useState<string | null>(null);
   useEffect(() => {
+    // 受控模式下、且已有明确中心时，不许自动选中心
+    // （否则上方下拉选的机房会被覆盖回自动结果）。
+    // centerKey 为空表示"还没选"，此时仍应自动定一次，否则开图无中心。
+    if (controlled && centerKey) return;
     if (!autoCenter && !centerKey && defaultCenter) setAutoCenter(defaultCenter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultCenter]);
@@ -380,7 +403,7 @@ export default function CiRelationExplorer({
 
   const reset = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
   const centerOn = (key: string) => {
-    setCenterKey(key); setSelected(key); reset(); setCollapsed(new Set());
+    applyCenter(key); setSelected(key); reset(); setCollapsed(new Set());
   };
   const toggleCollapse = (key: string) => {
     setCollapsed(prev => {

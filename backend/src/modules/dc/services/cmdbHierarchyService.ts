@@ -1,0 +1,259 @@
+/**
+ * CMDB 看板层级服务 —— 企业 → 机房 → 机柜（2026-11-29）
+ *
+ * ## 背景
+ *
+ * 看板原本没有层级概念：开图时按「子节点数 2..10」自动挑一个 CI 当中心，
+ * 实测挑中机柜 LGY-2-15，于是「第一级」变成了机柜，用户无法按
+ * 企业 → 机房 → 机柜 往下看，也无法切换到别的机柜。
+ *
+ * ## 三级的数据来源（刻意不统一，各有理由）
+ *
+ * | 级别 | 来源 | 为什么 |
+ * |---|---|---|
+ * | 企业 | aiops 自己的 dc_orgs | iTop organization 是 8 条演示数据，且多租户要独立扩展 |
+ * | 机房 | iTop Location | 与 CMDB 同源，机柜已有 location_id 归属，无歧义 |
+ * | 机柜 | iTop Rack | CMDB 的机柜对象，设备挂在它下面 |
+ *
+ * ## 机房 ↔ 企业的关联
+ *
+ * dc_rooms 与 iTop Location 是两套并行数据（名字相同：来广营 / 木樨园 / ZBX待分类暂存区）。
+ * 这里按 **name 精确匹配** 把 location 映射到 dc_rooms.org_id。
+ * 不匹配时归到默认企业，并在 gaps 里报出来 —— 静默归错比报错更糟。
+ *
+ * ## 机柜 → 机房
+ *
+ * 用 iTop 的 `physicaldevice.location_id`（REST 直接可取）。
+ * 不用名字前缀（LGY/MXY）推断 —— 那是猜，改个名就错。
+ */
+import { itopClient } from '../../cmdb-sync/services/itopClient';
+import { logger } from '../../../utils/logger';
+import db from '../../../models/database';
+
+export interface OrgNode {
+  id: string;
+  name: string;
+  code: string;
+  roomCount: number;
+}
+
+export interface RoomNode {
+  /** iTop Location id（机房以 iTop 为准） */
+  id: string;
+  name: string;
+  orgId: string;
+  rackCount: number;
+  /** dc_rooms 里对应的 UUID，供跳转数据中心管理页 */
+  dcRoomId?: string;
+}
+
+export interface RackNode {
+  /** iTop Rack id */
+  id: string;
+  name: string;
+  roomId: string;
+  /** 机柜内设备数（Server / NetworkDevice / StorageSystem） */
+  deviceCount: number;
+  totalU: number;
+}
+
+export interface HierarchyPayload {
+  orgs: OrgNode[];
+  rooms: RoomNode[];
+  racks: RackNode[];
+  gaps: string[];
+  generatedAt: string;
+}
+
+const CACHE_TTL_MS = 3 * 60 * 1000;
+let cache: { at: number; data: HierarchyPayload } | null = null;
+
+function fieldStr(fields: Record<string, unknown>, key: string): string | undefined {
+  const v = fields[key];
+  if (v === null || v === undefined) return undefined;
+  const s = String(v).trim();
+  return s === '' ? undefined : s;
+}
+
+/** 设备类：它们的 rack_id 决定机柜里的设备数 */
+const DEVICE_CLASSES = ['Server', 'NetworkDevice', 'StorageSystem'] as const;
+
+/**
+ * 统计每个机柜的设备数。
+ *
+ * iTop REST 没有聚合能力，只能把设备的 rack_id 拉回来本地数。
+ * 只取 rack_id 一个字段，几百条记录的响应很小。
+ * 失败时返回空表而不是抛错 —— 设备数显示 0 比整页 500 好。
+ */
+async function countDevicesByRack(): Promise<{ counts: Map<string, number>; failed: string[] }> {
+  const counts = new Map<string, number>();
+  const failed: string[] = [];
+  for (const cls of DEVICE_CLASSES) {
+    try {
+      const res = await itopClient.getObjects<Record<string, unknown>>(
+        cls,
+        `SELECT ${cls}`,
+        'rack_id',
+      );
+      if (!res.success || !res.data) {
+        failed.push(cls);
+        continue;
+      }
+      for (const entry of Object.values(res.data.objects)) {
+        const rackId = fieldStr(entry.fields, 'rack_id');
+        if (rackId) counts.set(rackId, (counts.get(rackId) ?? 0) + 1);
+      }
+    } catch (err) {
+      failed.push(cls);
+      logger.warn(`cmdbHierarchy: 统计 ${cls} 的 rack_id 失败 ${(err as Error).message}`);
+    }
+  }
+  return { counts, failed };
+}
+
+export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
+  if (!force && cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.data;
+
+  const gaps: string[] = [];
+
+  // ── 1. 企业 ──
+  const orgRows = db
+    .prepare('SELECT id, name, code FROM dc_orgs ORDER BY sort_order, name')
+    .all() as Array<{ id: string; name: string; code: string }>;
+  if (orgRows.length === 0) {
+    gaps.push('dc_orgs 为空：企业级未初始化（迁移 v065 应已建默认企业）');
+  }
+
+  // ── 2. dc_rooms：拿 org_id 与 name，用于关联 iTop Location ──
+  const dcRoomRows = db
+    .prepare('SELECT id, name, org_id FROM dc_rooms')
+    .all() as Array<{ id: string; name: string; org_id: string | null }>;
+  const roomByName = new Map(dcRoomRows.map((r) => [r.name.trim(), r]));
+
+  // ── 3. iTop Location（机房）──
+  const roomList: RoomNode[] = [];
+  let locOk = false;
+  try {
+    const res = await itopClient.getObjects<Record<string, unknown>>(
+      'Location',
+      'SELECT Location',
+      'name',
+    );
+    if (res.success && res.data) {
+      locOk = true;
+      for (const [objKey, entry] of Object.entries(res.data.objects)) {
+        const id = String(entry.key ?? objKey).replace(/^Location::/, '');
+        const name = fieldStr(entry.fields, 'name') ?? id;
+        const dcRoom = roomByName.get(name.trim());
+        const orgId = dcRoom?.org_id ?? orgRows[0]?.id ?? 'org-default';
+        if (!dcRoom) {
+          gaps.push(`iTop 机房「${name}」在 dc_rooms 里没有对应记录，已暂归默认企业`);
+        }
+        roomList.push({
+          id,
+          name,
+          orgId,
+          rackCount: 0,
+          dcRoomId: dcRoom?.id,
+        });
+      }
+    } else {
+      gaps.push(`iTop Location 查询失败：${res.error ?? '未知错误'}`);
+    }
+  } catch (err) {
+    gaps.push(`iTop Location 查询异常：${(err as Error).message}`);
+  }
+
+  // dc_rooms 里有、iTop 没有的机房：仍要出现在下拉里，否则用户在数据中心管理页
+  // 建好的机房在看板上会「消失」。但 racks 为空（机柜归属以 iTop 为准）。
+  if (locOk) {
+    const itopRoomNames = new Set(roomList.map((r) => r.name.trim()));
+    for (const r of dcRoomRows) {
+      if (!itopRoomNames.has(r.name.trim())) {
+        gaps.push(`dc_rooms 的机房「${r.name}」在 iTop Location 里不存在，机柜归属无法确定`);
+        roomList.push({
+          id: `dc:${r.id}`,
+          name: r.name,
+          orgId: r.org_id ?? orgRows[0]?.id ?? 'org-default',
+          rackCount: 0,
+          dcRoomId: r.id,
+        });
+      }
+    }
+  }
+
+  // ── 4. iTop Rack（机柜）+ 设备数 ──
+  const rackList: RackNode[] = [];
+  try {
+    const [rackRes, dev] = await Promise.all([
+      itopClient.getObjects<Record<string, unknown>>(
+        'Rack',
+        'SELECT Rack',
+        'name,location_id,nb_u',
+      ),
+      countDevicesByRack(),
+    ]);
+
+    if (dev.failed.length) {
+      gaps.push(`设备数统计不全（${dev.failed.join('/')} 查询失败），相关机柜显示 0`);
+    }
+
+    if (rackRes.success && rackRes.data) {
+      const roomIdSet = new Set(roomList.map((r) => r.id));
+      for (const [objKey, entry] of Object.entries(rackRes.data.objects)) {
+        const id = String(entry.key ?? objKey).replace(/^Rack::/, '');
+        const name = fieldStr(entry.fields, 'name') ?? id;
+        const roomId = fieldStr(entry.fields, 'location_id') ?? '';
+        const nbU = Number(fieldStr(entry.fields, 'nb_u') ?? 0) || 0;
+        if (roomId && !roomIdSet.has(roomId)) {
+          gaps.push(`机柜「${name}」的机房 id=${roomId} 不在机房清单里`);
+        }
+        if (!roomId) {
+          gaps.push(`机柜「${name}」未设置所属机房（iTop location_id 为空）`);
+        }
+        rackList.push({
+          id,
+          name,
+          roomId,
+          deviceCount: dev.counts.get(id) ?? 0,
+          totalU: nbU,
+        });
+      }
+    } else {
+      gaps.push(`iTop Rack 查询失败：${rackRes.error ?? '未知错误'}`);
+    }
+  } catch (err) {
+    gaps.push(`iTop Rack 查询异常：${(err as Error).message}`);
+  }
+
+  // 机房机柜数回填
+  const rackPerRoom = new Map<string, number>();
+  for (const r of rackList) {
+    if (r.roomId) rackPerRoom.set(r.roomId, (rackPerRoom.get(r.roomId) ?? 0) + 1);
+  }
+  for (const r of roomList) r.rackCount = rackPerRoom.get(r.id) ?? 0;
+
+  // 企业机房数回填
+  const orgs: OrgNode[] = orgRows.map((o) => ({
+    id: o.id,
+    name: o.name,
+    code: o.code ?? '',
+    roomCount: roomList.filter((r) => r.orgId === o.id).length,
+  }));
+
+  rackList.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+  roomList.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+
+  const data: HierarchyPayload = {
+    orgs,
+    rooms: roomList,
+    racks: rackList,
+    gaps,
+    generatedAt: new Date().toISOString(),
+  };
+  cache = { at: Date.now(), data };
+  logger.info(
+    `cmdbHierarchy: ${orgs.length} 企业 / ${roomList.length} 机房 / ${rackList.length} 机柜`,
+  );
+  return data;
+}

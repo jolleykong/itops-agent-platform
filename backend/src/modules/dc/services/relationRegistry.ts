@@ -70,6 +70,26 @@ export const PARENT_RULES: readonly ParentRule[] = [
       relation: '所在机柜',
     }),
   ),
+  // ── 位置轴续：机柜 → 机房（2026-11-29）──
+  //
+  // 为什么补这一跳：看板原本的层级只到机柜，开图自动挑一个「子节点 2..10」
+  // 的 CI 当中心，实测挑中了机柜 LGY-2-15 —— 于是「第一级」变成了机柜，
+  // 用户无法按「企业 → 机房 → 机柜」往下看。
+  //
+  // 数据来源：iTop 的 physicaldevice.location_id（REST 直接可取，
+  // 实测 LGY-* 16 个归 location 7=来广营，MXY-* 3 个归 location 8=木樨园）。
+  // 不用名字前缀推断 —— 那是猜，改了名就错。
+  //
+  // 轴沿用 rack（语义同为「位置」），不新增轴：多一个轴会让前端
+  // 过滤按钮和配色多一套，但层级关系是串联的，属于同一条位置链。
+  {
+    axis: 'rack',
+    fromClass: 'Rack',
+    idField: 'location_id',
+    nameField: 'location_id_friendlyname',
+    toClasses: ['Location'],
+    relation: '所在机房',
+  },
   // ── 存储轴（2026-11-28）：卷 → 所属存储系统 ──
   // 由 cipipe `storage push` 从 Zabbix 采集的 LUN/卷写入 LogicalVolume。
   // 注意：**卷 → 主机**的挂载关系（lnkServerToVolume）仍未采集，
@@ -104,6 +124,8 @@ const EXTRA_FIELDS: Record<string, string[]> = {
   NetworkDevice: ['managementip', 'brand_name', 'model_name'],
   StorageSystem: ['brand_name', 'model_name'],
   Rack: [],
+  // 机房：作为层级根，自身无上级（企业级暂由 aiops 侧 dc_orgs 承载，不进 iTop 图）
+  Location: [],
   LogicalVolume: ['lun_id', 'size'],
   PDU: [],
   UPS: [],
@@ -129,6 +151,6 @@ export const AXIS_META: Record<RelAxis, { label: string; desc: string }> = {
   storage: { label: '存储轴', desc: '本机 → 存储卷 → 存储系统' },
   host: { label: '宿主轴', desc: '虚拟机 → 虚拟化宿主 → 物理机' },
   db: { label: '数据库', desc: '数据库实例 → 承载对象' },
-  rack: { label: '位置', desc: '设备 → 所在机柜' },
+  rack: { label: '位置', desc: '设备 → 所在机柜 → 所在机房' },
   os: { label: '运行层', desc: '物理机 → 操作系统（Zabbix）' },
 };

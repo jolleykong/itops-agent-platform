@@ -140,7 +140,7 @@ export interface RelGraph {
 // 常量
 // ============================================================
 
-/** 全量展开需要拉取的类（Server/VM/HV/DB/网络/存储 + 机柜 + 电源） */
+/** 全量展开需要拉取的类（Server/VM/HV/DB/网络/存储 + 机柜 + 机房 + 电源） */
 const GRAPH_CLASSES = [
   'Server',
   'Hypervisor',
@@ -149,6 +149,9 @@ const GRAPH_CLASSES = [
   'NetworkDevice',
   'StorageSystem',
   'Rack',
+  // 机房：位置链的根（机柜 → 机房）。看板按「企业 → 机房 → 机柜」组织时，
+  // 需要它作为可选的图根，否则只能从机柜开始看（2026-11-29）
+  'Location',
   'PDU',
   'UPS',
   // 存储卷：由 cipipe storage 从 Zabbix 卷清单写入，形成「存储系统 ← 卷」

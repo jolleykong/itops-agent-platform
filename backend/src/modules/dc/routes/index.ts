@@ -14,6 +14,7 @@ import powerFeedsRouter from './powerFeeds';
 import cablesRouter from './cables';
 import ciChainRouter from './ciChain';
 import ciRelationsRouter from './ciRelations';
+import hierarchyRouter from './hierarchy';
 
 const router = Router();
 
@@ -34,6 +35,8 @@ router.use('/power-feeds', powerFeedsRouter);
 router.use('/cables', cablesRouter);
 router.use('/ci-chain', ciChainRouter);
 router.use('/ci-relations', ciRelationsRouter);
+// CMDB 看板三级导航：企业 → 机房 → 机柜
+router.use('/hierarchy', hierarchyRouter);
 
 // GET /health — 快速检查路由是否存活
 router.get('/health', (_req, res) => {
