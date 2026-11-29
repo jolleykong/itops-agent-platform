@@ -171,6 +171,7 @@ export default function CiRelationExplorer({
   const [physOnly, setPhysOnly] = useState(false);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const [canvasSize, setCanvasSize] = useState({ w: 900, h: 620 });
 
   const nodeByKey = useMemo(() => new Map(nodes.map(n => [n.key, n])), [nodes]);
@@ -438,9 +439,43 @@ export default function CiRelationExplorer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [center, depthLimit, collapsed, canvasSize, world.w, world.h]);
 
-  const onWheel = useCallback((ev: React.WheelEvent) => {
-    ev.preventDefault();
-    setZoom(z => Math.min(2.5, Math.max(0.15, z * (ev.deltaY > 0 ? 0.9 : 1.1))));
+  /**
+   * 滚轮 = 滚动视图；Ctrl/⌘ + 滚轮 = 缩放（2026-11-29 用户要求）。
+   *
+   * 原来滚轮直接缩放，长图（实测全展开 630 节点、画布高约 3 万像素）根本没法
+   * 滚着看，只能拖拽。改成通用约定：滚轮滚动，修饰键才缩放。
+   *
+   * ⚠️ 两个坑：
+   *   ① React 的 onWheel 走 passive 监听，里面调 preventDefault 无效
+   *      （Chrome 报 "Unable to preventDefault inside passive event listener"），
+   *      页面会跟着一起滚。
+   *   ② 监听不能只绑在 canvasRef 上：本组件在全屏切换/条件渲染时
+   *      ref 会变，用一个 `[]` 依赖的 effect 会绑到已失效的节点上，
+   *      表现为「滚轮完全没反应」（首次实装就踩了）。
+   *   故挂到 window，用 contains 判断事件是否落在画布内。
+   */
+  useEffect(() => {
+    const handler = (ev: WheelEvent) => {
+      const el = canvasRef.current;
+      if (!el || !el.contains(ev.target as Node)) return;
+
+      // Ctrl 或 ⌘ 才缩放（macOS 触控板双指捏合会带上 ctrlKey）
+      if (ev.ctrlKey || ev.metaKey) {
+        ev.preventDefault();
+        setZoom(z => Math.min(2.5, Math.max(0.15, z * (ev.deltaY > 0 ? 0.9 : 1.1))));
+        return;
+      }
+
+      // 普通滚轮滚动：Shift 或主要 delta 在横向时水平滚
+      ev.preventDefault();
+      const horizontal = ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY);
+      setPan(p => horizontal
+        ? { x: p.x - (ev.shiftKey ? ev.deltaY : ev.deltaX), y: p.y }
+        : { x: p.x, y: p.y - ev.deltaY });
+    };
+
+    window.addEventListener('wheel', handler, { passive: false });
+    return () => window.removeEventListener('wheel', handler);
   }, []);
 
   useEffect(() => {
@@ -450,6 +485,120 @@ export default function CiRelationExplorer({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [fullscreen]);
+
+  /**
+   * 导出当前视图（PNG / PDF）——2026-11-29 用户要求。
+   *
+   * ## 为什么克隆 SVG 而不是截屏
+   * 画布是 SVG，克隆后可以**去掉当前的 pan/zoom transform**，按世界尺寸
+   * 完整导出（用户缩放到 30% 看局部，导出的仍应是全图）。截屏只能拿到
+   * 视口里那点内容。
+   *
+   * ## PNG 走 canvas
+   * SVG → Blob → Image → canvas → toBlob。scale=2 保证文字清晰。
+   *
+   * ## PDF 走浏览器打印（矢量）
+   * 把 SVG 塞进新窗口再调 print()，用户选「另存为 PDF」。
+   * 比 jsPDF 好：不引依赖、文字是矢量的、放大不糊。
+   * @page 尺寸按图实际大小设，避免被 A4 截断。
+   */
+  const exportSvg = useCallback(() => {
+    const el = svgRef.current;
+    if (!el || !layout.root) return null;
+
+    const clone = el.cloneNode(true) as SVGSVGElement;
+    const w = Math.max(240, Math.ceil(world.w + PAD * 2));
+    const h = Math.max(160, Math.ceil(world.h + PAD * 2));
+
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+    clone.setAttribute('width', String(w));
+    clone.setAttribute('height', String(h));
+    clone.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+    // 去掉当前视口的 pan/zoom，只保留 PAD 边距
+    const g = clone.querySelector('g');
+    g?.setAttribute('transform', `translate(${PAD},${PAD})`);
+
+    // 白底 + 标题水印（导出的图放进报告需要说明来源）
+    const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bg.setAttribute('x', '0');
+    bg.setAttribute('y', '0');
+    bg.setAttribute('width', String(w));
+    bg.setAttribute('height', String(h));
+    bg.setAttribute('fill', '#ffffff');
+    clone.insertBefore(bg, clone.firstChild);
+
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    title.setAttribute('x', String(PAD));
+    title.setAttribute('y', '18');
+    title.setAttribute('font-size', '13');
+    title.setAttribute('font-family', 'system-ui, -apple-system, sans-serif');
+    title.setAttribute('fill', '#6b7280');
+    title.textContent =
+      `CMDB 关系拓扑 · 中心：${layout.root.node.name} · ${layout.all.length} 节点 · `
+      + `${new Date().toLocaleString('zh-CN')}`;
+    clone.appendChild(title);
+
+    return {
+      svg: new XMLSerializer().serializeToString(clone),
+      w, h,
+      baseName: `cmdb-topology-${layout.root.node.name}-${new Date().toISOString().slice(0, 10)}`,
+    };
+  }, [layout, world]);
+
+  const downloadPng = useCallback(() => {
+    const out = exportSvg();
+    if (!out) return;
+    const blob = new Blob([out.svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const scale = 2;   // 2 倍分辨率，文字不糊
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(out.w * scale);
+      canvas.height = Math.round(out.h * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(b => {
+        if (!b) return;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = `${out.baseName}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }, 'image/png');
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  }, [exportSvg]);
+
+  const downloadPdf = useCallback(() => {
+    const out = exportSvg();
+    if (!out) return;
+    const win = window.open('', '_blank');
+    if (!win) {
+      // 弹窗被拦：退回 PNG，至少能拿到图
+      downloadPng();
+      return;
+    }
+    win.document.write(
+      `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${out.baseName}</title>
+       <style>
+         @page { size: ${out.w}px ${out.h}px; margin: 0; }
+         html,body { margin:0; padding:0; background:#fff; }
+         svg { display:block; }
+       </style></head><body>${out.svg}</body></html>`);
+    win.document.close();
+    // 等 SVG 渲染完再调打印（否则可能打印空白页）
+    win.onload = () => { win.focus(); win.print(); };
+    setTimeout(() => { try { win.focus(); win.print(); } catch { /* 已打印 */ } }, 400);
+  }, [exportSvg, downloadPng]);
+
 
   const reset = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
   const centerOn = (key: string) => {
@@ -502,6 +651,72 @@ export default function CiRelationExplorer({
 
   return (
     <div style={shellStyle}>
+      {/*
+        层级面包屑（2026-11-29 用户要求）。
+        痛点：双击某节点把它变成中心后，它的父级及以上**完全消失**，
+        退不回去——只能靠搜索或重新选机房。
+        面包屑常驻在顶部，从根到当前中心一路可点，点任意一级即回跳。
+        与右侧面板的「上级链」不重复：那个只在选中节点时显示，这个是导航。
+      */}
+      {(() => {
+        const cur = center ? nodeByKey.get(center) : undefined;
+        if (!cur) return null;
+        const anc = ancestorsOf(cur.key).reverse();   // 根 → 当前
+        const path = [...anc.map(a => ({ key: a.key, axis: a.axis })), { key: cur.key, axis: null as RelAxis | null }];
+        if (path.length <= 1) {
+          return (
+            <div data-testid="cmdb-breadcrumb" style={{ fontSize: 11.5, color: '#9ca3af', marginBottom: 6 }}>
+              层级根：{cur.name}（无上级关系）
+            </div>
+          );
+        }
+        return (
+          <div data-testid="cmdb-breadcrumb" style={{
+            display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2,
+            marginBottom: 6, padding: '5px 9px', background: '#f8fafc',
+            border: '1px solid #e8ecf1', borderRadius: 8, fontSize: 12,
+          }}>
+            <span style={{ color: '#9ca3af', marginRight: 4 }}>层级</span>
+            {path.map((p, i) => {
+              const n = nodeByKey.get(p.key);
+              const isLast = i === path.length - 1;
+              return (
+                <span key={p.key} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <span
+                    onClick={() => { if (!isLast) centerOn(p.key); }}
+                    title={isLast ? '当前中心' : `回到：${n?.name ?? p.key}`}
+                    style={{
+                      cursor: isLast ? 'default' : 'pointer',
+                      color: isLast ? '#111827' : (p.axis ? AXIS_COLOR[p.axis] : '#374151'),
+                      fontWeight: isLast ? 600 : 400,
+                      textDecoration: isLast ? 'none' : 'underline dotted',
+                      maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {n?.name ?? p.key}
+                  </span>
+                  {!isLast && <span style={{ color: '#c7cbd1', margin: '0 3px' }}>›</span>}
+                </span>
+              );
+            })}
+            <button
+              className="btn"
+              style={{ fontSize: 11, padding: '2px 7px', marginLeft: 8 }}
+              onClick={() => {
+                // 「上一级」是最常用的回退动作，单独给个按钮，不用在面包屑里找
+                const up = anc[anc.length - 1];
+                if (up) centerOn(up.key);
+              }}
+              disabled={anc.length === 0}
+              title="回到上一级"
+            >
+              ↑ 上一级
+            </button>
+          </div>
+        );
+      })()}
+
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 }}>
         <div style={{ position: 'relative' }}>
           <input
@@ -616,6 +831,12 @@ export default function CiRelationExplorer({
             适应画布
           </button>
           <button className="btn" style={{ fontSize: 11.5 }} onClick={() => setCollapsed(new Set())}>全部展开</button>
+          <button className="btn" style={{ fontSize: 11.5 }} onClick={downloadPng} title="导出当前全图为 PNG（2 倍分辨率）">
+            导出图片
+          </button>
+          <button className="btn" style={{ fontSize: 11.5 }} onClick={downloadPdf} title="在新窗口打开矢量图并调起打印，可另存为 PDF">
+            导出 PDF
+          </button>
           <button className="btn" style={{ fontSize: 11.5 }} onClick={() => setFullscreen(f => !f)}>
             {fullscreen ? '退出全屏' : '全屏'}
           </button>
@@ -632,7 +853,6 @@ export default function CiRelationExplorer({
             border: '1px solid #e5e7eb', borderRadius: 10, overflow: 'hidden',
             userSelect: 'none', WebkitUserSelect: 'none', cursor: dragRef.current ? 'grabbing' : 'grab',
           }}
-          onWheel={onWheel}
           onMouseDown={e => {
             if ((e.target as Element).closest('g[data-node]')) return;
             dragRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
@@ -649,6 +869,7 @@ export default function CiRelationExplorer({
             <div style={{ padding: 24, fontSize: 12, color: '#6b7280' }}>暂无 CI 关系数据</div>
           ) : (
             <svg
+              ref={svgRef}
               width="100%" height="100%"
               role="img"
               aria-label={`以 ${layout.root.node.name} 为中心的树状 CI 关系图，共 ${layout.all.length} 个节点`}
