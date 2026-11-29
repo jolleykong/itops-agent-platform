@@ -105,7 +105,12 @@ const SELF_FIELDS: Record<string, string> = {
   Server: 'name,status,brand_name,model_name,serialnumber,managementip,osfamily_name,rack_id,rack_id_friendlyname',
   Hypervisor: 'name,status,managementip,server_id,server_id_friendlyname',
   VirtualMachine: 'name,status,osfamily_name,managementip,virtualhost_id,virtualhost_id_friendlyname',
-  DBServer: 'name,status,system_id,system_id_friendlyname',
+  // dbcluster_id / dbcluster_name：所属集群（cipipe 派生，2026-11-29）。
+  // 不带这两个字段，实例的「上级链」里就看不到它在哪个集群里。
+  DBServer: 'name,status,system_id,system_id_friendlyname,dbcluster_id,dbcluster_name,db_listener_ip',
+  // 数据库集群：继承 FunctionalCI，**没有 status 字段**（不设生命周期），
+  // 所以不能沿用 MIN_FIELDS 的 name,status —— status 不存在会走降级重试。
+  DBCluster: 'name,listener_ip,cluster_type,description',
   NetworkDevice: 'name,status,managementip,brand_name,model_name,rack_id,rack_id_friendlyname',
   StorageSystem: 'name,status,brand_name,model_name,rack_id,rack_id_friendlyname',
   PDU: 'name,status,rack_id,rack_id_friendlyname',
@@ -383,6 +388,10 @@ async function hostDim(selfClass: string, f: Record<string, unknown>, name: stri
     let root: CiChainNode | undefined;
     const host = fieldStr(f, 'system_id_friendlyname');
     if (host && !isPlaceholderName(host)) chain.push({ class: 'FunctionalCI', name: host, relation: '承载对象' });
+    // 所属集群（2026-11-29）：RAC 的 SCAN IP 是一组节点共享的入口地址，
+    // 实例自身看不出「同集群还有哪些库、在哪台机器上」，必须能跳到集群对象。
+    const cluster = fieldStr(f, 'dbcluster_name');
+    if (cluster) chain.push({ class: 'DBCluster', name: cluster, relation: '所属集群' });
     try {
       for (const p of await dbServerOsParents(name)) {
         chain.push(p);
@@ -439,6 +448,17 @@ const CHILDREN_QUERIES: Record<string, RelationQuery[]> = {
   ],
   VirtualMachine: [
     { className: 'DBServer', relation: '数据库实例', oql: n => `SELECT DBServer WHERE system_id_friendlyname = '${esc(n)}'`, fields: 'name,status' },
+  ],
+  // 数据库集群：成员实例 = 把该集群当 dbcluster_id 的那些 DBServer。
+  // 实例的宿主（system_id_friendlyname）一并取回，展开时能直接看出
+  // 「这个入口下有 12 个库、分布在 zydb51/zydb52 两台机器」（2026-11-29）
+  DBCluster: [
+    {
+      className: 'DBServer',
+      relation: '成员实例',
+      oql: n => `SELECT DBServer WHERE dbcluster_id_friendlyname = '${esc(n)}'`,
+      fields: 'name,status,managementip,system_id_friendlyname,db_listener_ip',
+    },
   ],
 };
 
@@ -652,6 +672,17 @@ export async function getCiChain(params: {
         parents.push(...(await dbServerOsParents(name)));
       } catch (err) {
         logger.warn(`ciChain dbServerOsParents failed for ${name}: ${(err as Error).message}`);
+      }
+      // 所属集群（2026-11-29）：一个 RAC 集群下常有一二十个库，
+      // 单看实例看不到「同集群还有谁」。数字外键优先，名称兜底。
+      {
+        const cid = fieldNum(f, 'dbcluster_id');
+        const cluster = cid ? await parentById('DBCluster', cid, '所属集群') : null;
+        if (cluster) parents.push(cluster);
+        else {
+          const cn = fieldStr(f, 'dbcluster_name');
+          if (cn) parents.push({ class: 'DBCluster', name: cn, relation: '所属集群' });
+        }
       }
       break;
     }

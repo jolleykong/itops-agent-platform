@@ -42,7 +42,7 @@ interface RelGraph {
 
 const CLASS_LABEL: Record<string, string> = {
   Server: '物理服务器', VirtualMachine: '虚拟机', Hypervisor: '虚拟化宿主',
-  DBServer: '数据库实例', NetworkDevice: '网络设备', StorageSystem: '存储系统',
+  DBServer: '数据库实例', DBCluster: '数据库集群', NetworkDevice: '网络设备', StorageSystem: '存储系统',
   Rack: '机柜', Location: '机房', PDU: 'PDU', UPS: 'UPS',
 };
 

@@ -83,6 +83,8 @@ const CLASS_STYLE: Record<string, { fill: string; stroke: string; text: string }
   Hypervisor: { fill: '#EEEDFE', stroke: '#534AB7', text: '#26215C' },
   VirtualMachine: { fill: '#E1F5EE', stroke: '#0F6E56', text: '#04342C' },
   DBServer: { fill: '#FAEEDA', stroke: '#854F0B', text: '#412402' },
+  // 数据库集群：DBServer 的上层容器，同色系加深一档，一眼看出是「实例的组」
+  DBCluster: { fill: '#F5D9A8', stroke: '#6B3E00', text: '#3A2200' },
   NetworkDevice: { fill: '#FBEAF0', stroke: '#993556', text: '#4B1528' },
   StorageSystem: { fill: '#FAECE7', stroke: '#993C1D', text: '#4A1B0C' },
   LogicalVolume: { fill: '#FAECE7', stroke: '#993C1D', text: '#4A1B0C' },
@@ -98,6 +100,7 @@ const CLASS_LABEL: Record<string, string> = {
   Hypervisor: '虚拟化宿主',
   VirtualMachine: '虚拟机',
   DBServer: '数据库实例',
+  DBCluster: '数据库集群',
   NetworkDevice: '网络设备',
   StorageSystem: '存储系统',
   LogicalVolume: '存储卷',

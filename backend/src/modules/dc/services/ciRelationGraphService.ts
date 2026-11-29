@@ -162,6 +162,9 @@ const GRAPH_CLASSES = [
   'Hypervisor',
   'VirtualMachine',
   'DBServer',
+  // 数据库集群：DBServer 的第二个父（所属集群）。没有它，「一个入口地址 →
+  // 多台节点 → 多个实例」这层结构在看板上完全不可见（2026-11-29）
+  'DBCluster',
   'NetworkDevice',
   'StorageSystem',
   'Rack',

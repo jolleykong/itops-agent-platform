@@ -59,6 +59,24 @@ export const PARENT_RULES: readonly ParentRule[] = [
     toClasses: ['Server', 'VirtualMachine', 'Hypervisor'],
     relation: '承载对象',
   },
+  // ── 数据库：实例 → 所属集群（2026-11-29）──
+  //
+  // 为什么需要第二个父：Oracle RAC 的 SCAN IP 是**一组节点共享的入口地址**，
+  // 实测 10.240.24.56 一个地址承载 16 个实例、跨 zydb11/zydb12 两台宿主。
+  // 只有「实例 → 宿主」时，CMDB 里看不出「这个入口下面有几个库、在哪几台机器」。
+  // 集群由 cipipe 从「监听地址 + 宿主」派生后写入 DBCluster（不采集、不手填），
+  // 实例侧只持有 dbcluster_id 引用，地址权威在集群对象上。
+  //
+  // 与宿主轴并存不冲突：树只沿「子」方向生长（见前端 PARENT_RULES 定方向），
+  // 所以 Server → DBServer 不会继续长到集群，集群只在被当作中心/根时展开成员。
+  {
+    axis: 'db',
+    fromClass: 'DBServer',
+    idField: 'dbcluster_id',
+    nameField: 'dbcluster_id_friendlyname',
+    toClasses: ['DBCluster'],
+    relation: '所属集群',
+  },
   // ── 位置轴：设备 → 机柜 ──
   ...(['Server', 'NetworkDevice', 'StorageSystem', 'PDU', 'UPS'] as const).map(
     (cls): ParentRule => ({
@@ -116,6 +134,13 @@ export function parentRulesFor(cls: string): ParentRule[] {
  */
 const BASE_FIELDS = ['name', 'status'];
 
+/**
+ * 没有 status 字段的类：DBCluster 继承 FunctionalCI 但**不设 lifecycle**，
+ * 表里根本没有 status 列。请求它会被 iTop 静默忽略，但会让「字段集是否
+ * 真的存在」这件事失去校验意义 —— 这里显式排除。
+ */
+const NO_STATUS_CLASSES = new Set(['DBCluster']);
+
 const EXTRA_FIELDS: Record<string, string[]> = {
   // osfamily_name / osversion_name：OS 作为设备属性（2026-11-29 方案 A）。
   // 由 cipipe 治理后写 iTop 的 osfamily_id / osversion_id，这里读友好名用于徽章显示。
@@ -124,6 +149,9 @@ const EXTRA_FIELDS: Record<string, string[]> = {
   Hypervisor: ['managementip'],
   VirtualMachine: ['managementip', 'osfamily_name'],
   DBServer: [],
+  // 数据库集群（cipipe 派生：同监听地址跨多宿主）：地址与形态是它的核心属性，
+  // 看板节点上要能直接看到 SCAN IP 与 RAC/共享监听 的区分。
+  DBCluster: ['listener_ip', 'cluster_type', 'description'],
   NetworkDevice: ['managementip', 'brand_name', 'model_name'],
   StorageSystem: ['brand_name', 'model_name'],
   Rack: [],
@@ -136,7 +164,8 @@ const EXTRA_FIELDS: Record<string, string[]> = {
 
 /** 组装某类的 output_fields */
 export function fieldsForClass(cls: string, withRelations = true): string {
-  const set = new Set<string>([...BASE_FIELDS, ...(EXTRA_FIELDS[cls] ?? [])]);
+  const base = NO_STATUS_CLASSES.has(cls) ? ['name'] : BASE_FIELDS;
+  const set = new Set<string>([...base, ...(EXTRA_FIELDS[cls] ?? [])]);
   if (withRelations) {
     for (const r of parentRulesFor(cls)) {
       set.add(r.idField);
@@ -153,6 +182,6 @@ export const AXIS_META: Record<RelAxis, { label: string; desc: string }> = {
   network: { label: '网络轴', desc: '本机 → 观测交换机 → 上联 → 核心/出口' },
   storage: { label: '存储轴', desc: '本机 → 存储卷 → 存储系统' },
   host: { label: '宿主轴', desc: '虚拟机 → 虚拟化宿主 → 物理机' },
-  db: { label: '数据库', desc: '数据库实例 → 承载对象' },
+  db: { label: '数据库', desc: '数据库实例 → 承载对象 / 所属集群（共享监听入口）' },
   rack: { label: '位置', desc: '设备 → 所在机柜 → 所在机房' },
 };
