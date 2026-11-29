@@ -635,6 +635,36 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
       '（其中含真正的核心/出口，也含 CDP 尚未采集到的交换机——如需补全请扩采并重跑 netadj cdp）',
     );
   }
+  // 网络位置未知的设备 —— 必须显式说出来，不能静默空白。
+  // 背景（2026-11-29）：CMDB 里 412 条 SVI 广播域邻接被清理（VLAN 归属不是物理接入），
+  // 之后相当一批设备没有任何 network 边。这是**真实状态**：
+  //   它们接在 SNMP 不可达的交换机上，FDB 采不到物理端口，
+  //   所以只知道"在哪个 VLAN"，不知道"在哪个口" —— 后者本来也不该进 CMDB。
+  // 把规模报出来，运维才知道该去开通网段，而不是以为看板坏了。
+  if (byAxis.network > 0) {
+    const netLinked = new Set<string>();
+    for (const e of edges) {
+      if (e.axis !== 'network') continue;
+      netLinked.add(e.from);
+      netLinked.add(e.to);
+    }
+    const unknownByClass: Record<string, number> = {};
+    for (const n of nativeNodes) {
+      if (n.class !== 'Server' && n.class !== 'StorageSystem') continue;
+      if (netLinked.has(n.key)) continue;
+      unknownByClass[n.class] = (unknownByClass[n.class] ?? 0) + 1;
+    }
+    const parts = Object.entries(unknownByClass)
+      .map(([cls, n]) => `${cls} ${n} 台`).join('、');
+    if (parts) {
+      gaps.push(
+        `网络轴：${parts}在 CMDB 中无物理接入记录（网络位置未知）—— ` +
+        'SVI 广播域观测已按架构定位总纲清理（VLAN 归属≠物理接入）；' +
+        '这些设备多接在 SNMP 不可达的交换机上，FDB 采不到端口。' +
+        '开通网段后 `cipipe fdb push` 会自动补全',
+      );
+    }
+  }
   if (byAxis.network === 0 && adjacency.length > 0) {
     gaps.push('网络轴：CMDB 邻接的主机未匹配到本次拉取的对象（如虚机邻接在 iTop 无对应关联类）');
   }
