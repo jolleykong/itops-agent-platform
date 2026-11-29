@@ -213,7 +213,12 @@ async function fetchAllCi(): Promise<RawCi[]> {
           class: entry.class || cls,
           id: parseObjectId(entry.key) ?? parseObjectId(objKey),
           name,
-          ip: fieldStr(entry.fields, 'managementip'),
+          // DBServer 没有 managementip —— 它是 SoftwareInstance 子类，不带设备地址。
+          // 结果 113 个实例节点在图上全都没有地址，右栏/悬浮提示空着。
+          // 退回 db_listener_ip（数据库监听入口，就是运维认的那个地址）。
+          // 注意顺序：先 managementip（其它类的主地址），没有再退回监听地址。
+          ip: fieldStr(entry.fields, 'managementip')
+            ?? fieldStr(entry.fields, 'db_listener_ip'),
           status: fieldStr(entry.fields, 'status'),
           fields: entry.fields,
         });

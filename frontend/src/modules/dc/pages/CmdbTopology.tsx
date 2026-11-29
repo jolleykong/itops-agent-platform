@@ -64,7 +64,15 @@ const AXIS_LABEL: Record<string, string> = {
   db: '数据库', rack: '位置', os: '运行层',
 };
 
-type Tab = 'topology' | 'overview';
+/** 数据库拓扑形态（cipipe 派生 db_topology）→ 文案与配色 */
+const TOPO_META: Record<string, { label: string; color: string; bg: string }> = {
+  'rac-member': { label: 'RAC 成员', color: '#6B3E00', bg: '#F5D9A8' },
+  standalone: { label: '单点', color: '#185FA5', bg: '#DCEBF8' },
+  'local-only': { label: '仅本机', color: '#4B5563', bg: '#E5E7EB' },
+  unknown: { label: '待确认', color: '#B42318', bg: '#FEE4E2' },
+};
+
+type Tab = 'topology' | 'db' | 'overview';
 
 export default function CmdbTopology() {
   const [graph, setGraph] = useState<RelGraph | null>(null);
@@ -155,6 +163,94 @@ export default function CmdbTopology() {
     return Object.keys(m).sort((a, b) => (m[b] ?? 0) - (m[a] ?? 0));
   }, [graph]);
 
+  /**
+   * 数据库视图（2026-11-29）。
+   *
+   * ## 为什么要单独开一个入口，而不是继续挂在「机房 → 机柜 → 设备」下面
+   *
+   * 线上实测：113 个数据库实例里 **101 个的宿主是没有 rack_id 的物理机**
+   * （285 台 Server 中 162 台未登记机柜），13 个跑在虚拟机里，
+   * **0 个**落在有柜的设备上。所以从机房一路展开：第 1 层机柜、第 2 层设备、
+   * 第 3 层只有虚拟化宿主与交换机 —— 数据库层永远露不出来。
+   *
+   * 不是 db 轴没接上（194 条 db 边是全的），是物理位置链在前一段就断了。
+   * 数据库属于**服务链**（集群 → 实例 → 宿主），它本来就该有自己的入口；
+   * 位置链补 rack_id 是另一件事（遗留⑤），不该绑架「看库」这件事。
+   */
+  const dbView = useMemo(() => {
+    if (!graph) return null;
+    const byKey = new Map(graph.nodes.map(n => [n.key, n]));
+    const insts = graph.nodes.filter(n => n.class === 'DBServer');
+    const clusters = graph.nodes.filter(n => n.class === 'DBCluster');
+
+    // 实例的两条 db 父边：所属集群 / 承载对象（from=实例, to=父）
+    const clusterOf = new Map<string, string>();
+    const hostOf = new Map<string, string>();
+    for (const e of graph.edges) {
+      if (e.axis !== 'db' || !e.from.startsWith('DBServer:')) continue;
+      if (e.relation === '所属集群') clusterOf.set(e.from, e.to);
+      else if (e.relation === '承载对象') hostOf.set(e.from, e.to);
+    }
+    // 宿主是否已落机柜：rack 轴的 from 是设备、to 是机柜
+    const located = new Set<string>();
+    for (const e of graph.edges) {
+      if (e.axis === 'rack' && byKey.has(e.from)) located.add(e.from);
+    }
+    const shortName = (k: string) => byKey.get(k)?.name ?? k.replace(/^[^:]+:/, '');
+
+    const clusterRows = clusters
+      .map(c => {
+        const members = insts.filter(i => clusterOf.get(i.key) === c.key);
+        const hosts = [...new Set(members.map(m => hostOf.get(m.key)).filter(Boolean) as string[])];
+        return {
+          key: c.key,
+          name: c.name,
+          ip: c.ip ?? '',
+          members: members.length,
+          hosts: hosts.map(shortName),
+          locatedHosts: hosts.filter(h => located.has(h)).length,
+        };
+      })
+      .sort((a, b) => b.members - a.members || a.name.localeCompare(b.name));
+
+    // 未入集群的实例按宿主成组 —— 单点库的容器就是宿主本身
+    const groups = new Map<string, {
+      hostKey: string; hostName: string; located: boolean; members: RelNode[];
+    }>();
+    for (const i of insts) {
+      if (clusterOf.has(i.key)) continue;
+      const hk = hostOf.get(i.key) ?? '';
+      const hostName = hk ? shortName(hk) : '（宿主未解析）';
+      const g = groups.get(hk)
+        ?? { hostKey: hk, hostName, located: hk ? located.has(hk) : false, members: [] };
+      g.members.push(i);
+      groups.set(hk, g);
+    }
+    const loose = [...groups.values()].sort(
+      (a, b) => b.members.length - a.members.length || a.hostName.localeCompare(b.hostName));
+
+    const topoCount = insts.reduce<Record<string, number>>((m, i) => {
+      const k = i.dbTopology ?? 'unknown';
+      m[k] = (m[k] ?? 0) + 1;
+      return m;
+    }, {});
+
+    const allHosts = [...new Set([...hostOf.values()])];
+    const hostsNoRack = allHosts.filter(h => !located.has(h));
+
+    return {
+      clusters: clusterRows,
+      loose,
+      instTotal: insts.length,
+      memberTotal: insts.length - loose.reduce((n, g) => n + g.members.length, 0),
+      topoCount,
+      hostTotal: allHosts.length,
+      hostsNoRack: hostsNoRack.length,
+      vmHosts: hostsNoRack.filter(h => byKey.get(h)?.class === 'VirtualMachine').length,
+      noHost: insts.filter(i => !hostOf.has(i.key)).length,
+    };
+  }, [graph]);
+
   if (loading) {
     return (
       <div className="p-6 max-w-4xl mx-auto">
@@ -196,6 +292,18 @@ export default function CmdbTopology() {
             onClick={() => setTab('topology')}
           >
             多维度拓扑
+          </button>
+          <button
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'db' ? 'border-cyan-500 text-cyan-600 bg-cyan-500/5' : 'border-border text-text-secondary'}`}
+            onClick={() => setTab('db')}
+            title="数据库属于服务链，入口独立于机柜（物理链因宿主缺机柜归属而看不到 DB 层）"
+          >
+            数据库层
+            {dbView && (
+              <span className="ml-1 text-[11px] opacity-70">
+                {dbView.clusters.length}/{dbView.instTotal}
+              </span>
+            )}
           </button>
           <button
             className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'overview' ? 'border-cyan-500 text-cyan-600 bg-cyan-500/5' : 'border-border text-text-secondary'}`}
@@ -293,6 +401,176 @@ export default function CmdbTopology() {
             centerKey={centerKey}
             onCenterChange={setCenterKey}
           />
+        </>
+      )}
+
+      {tab === 'db' && dbView && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-3">
+            {[
+              { l: '数据库集群', v: dbView.clusters.length, sub: '共享监听入口', warn: false },
+              { l: '集群成员实例', v: dbView.memberTotal, sub: `全部实例 ${dbView.instTotal} 个`, warn: false },
+              { l: '单点实例', v: dbView.topoCount.standalone ?? 0, sub: '独占宿主 / 单机多库', warn: false },
+              { l: '仅本机', v: dbView.topoCount['local-only'] ?? 0, sub: '回环地址，非对外入口', warn: false },
+              { l: '待确认', v: dbView.topoCount.unknown ?? 0, sub: '宿主未解析，需补数据', warn: (dbView.topoCount.unknown ?? 0) > 0 },
+            ].map(c => (
+              <div key={c.l} className="rounded-lg bg-surface border border-border p-3">
+                <div className="text-[11.5px] text-text-secondary">{c.l}</div>
+                <div className={`text-2xl font-semibold mt-1 ${c.warn ? 'text-red-500' : 'text-text-primary'}`}>
+                  {c.v}
+                </div>
+                <div className="text-[11px] text-text-secondary mt-1">{c.sub}</div>
+              </div>
+            ))}
+          </div>
+
+          {dbView.hostsNoRack > 0 && (
+            <div className="mb-3 rounded-lg border border-amber-300/60 bg-amber-50 dark:bg-amber-500/5 px-3 py-2 text-[11.5px] text-amber-700 dark:text-amber-500 leading-relaxed">
+              承载数据库的 <b>{dbView.hostTotal}</b> 台宿主中，<b>{dbView.hostsNoRack}</b> 台在 iTop 里没有机柜归属
+              （其中 {dbView.vmHosts} 台是虚拟机）。
+              所以从「机房 → 机柜 → 设备」一路展开**看不到数据库实例** —— 断的是位置链，不是数据库层没连上。
+              本视图直接从集群与宿主进入，不依赖机柜。
+            </div>
+          )}
+
+          <div className="rounded-lg border border-border bg-surface mb-4 overflow-hidden">
+            <div className="px-3 py-2 border-b border-border flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-[13px] font-semibold text-text-primary">
+                数据库集群（{dbView.clusters.length}）
+              </h3>
+              <span className="text-[11px] text-text-secondary">
+                同一监听地址跨 ≥2 台宿主才成集群；点名称在拓扑里展开
+              </span>
+            </div>
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-text-secondary border-b border-border">
+                  <th className="text-left font-normal px-3 py-1.5">集群</th>
+                  <th className="text-left font-normal px-3 py-1.5">监听地址</th>
+                  <th className="text-right font-normal px-3 py-1.5">成员</th>
+                  <th className="text-left font-normal px-3 py-1.5">宿主</th>
+                  <th className="text-right font-normal px-3 py-1.5">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dbView.clusters.map(c => (
+                  <tr key={c.key} className="border-b border-border/50 hover:bg-cyan-500/5">
+                    <td className="px-3 py-1.5">
+                      <button
+                        className="text-cyan-600 hover:underline"
+                        onClick={() => { setCenterKey(c.key); setTab('topology'); }}
+                      >
+                        {c.name}
+                      </button>
+                    </td>
+                    <td className="px-3 py-1.5 font-mono text-[11.5px] text-text-primary">{c.ip || '—'}</td>
+                    <td className="px-3 py-1.5 text-right text-text-primary">{c.members}</td>
+                    <td className="px-3 py-1.5 text-[11.5px] text-text-secondary">
+                      {c.hosts.slice(0, 3).join(' / ')}
+                      {c.hosts.length > 3 ? ` 等 ${c.hosts.length} 台` : ''}
+                      {c.locatedHosts === 0 && (
+                        <span className="ml-1 text-amber-600">（未落机柜）</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      <button
+                        className="px-2 py-0.5 rounded border border-border text-[11.5px] text-text-secondary hover:border-cyan-500 hover:text-cyan-600"
+                        onClick={() => { setCenterKey(c.key); setTab('topology'); }}
+                      >
+                        展开
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {dbView.clusters.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-4 text-center text-text-secondary text-[12px]">
+                      暂无集群（同一监听地址未跨 ≥2 台宿主）
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="rounded-lg border border-border bg-surface overflow-hidden">
+            <div className="px-3 py-2 border-b border-border flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-[13px] font-semibold text-text-primary">
+                未入集群实例（{dbView.instTotal - dbView.memberTotal} 个 / {dbView.loose.length} 台宿主）
+              </h3>
+              <span className="text-[11px] text-text-secondary">
+                单点库的服务链在宿主处终止，不造「1 个成员的集群」
+              </span>
+            </div>
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-text-secondary border-b border-border">
+                  <th className="text-left font-normal px-3 py-1.5 w-[26%]">宿主</th>
+                  <th className="text-left font-normal px-3 py-1.5 w-[14%]">机柜归属</th>
+                  <th className="text-left font-normal px-3 py-1.5">实例</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dbView.loose.map(g => (
+                  <tr key={g.hostKey || 'nohost'} className="border-b border-border/50 align-top">
+                    <td className="px-3 py-1.5">
+                      {g.hostKey ? (
+                        <button
+                          className="text-cyan-600 hover:underline text-left"
+                          onClick={() => { setCenterKey(g.hostKey); setTab('topology'); }}
+                        >
+                          {g.hostName}
+                        </button>
+                      ) : (
+                        <span className="text-red-500">{g.hostName}</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5 text-[11.5px]">
+                      {g.located
+                        ? <span className="text-text-secondary">已落机柜</span>
+                        : <span className="text-amber-600">未登记</span>}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {g.members.map(m => {
+                          const meta = TOPO_META[m.dbTopology ?? 'unknown'] ?? TOPO_META.unknown;
+                          return (
+                            <button
+                              key={m.key}
+                              className="px-1.5 py-0.5 rounded border border-border hover:border-cyan-500 text-[11.5px] text-text-primary"
+                              onClick={() => { setCenterKey(m.key); setTab('topology'); }}
+                              title={m.ip ? `${m.name} · ${m.ip}` : m.name}
+                            >
+                              {m.name}
+                              <span
+                                className="ml-1 px-1 rounded text-[10px]"
+                                style={{ color: meta.color, background: meta.bg }}
+                              >
+                                {meta.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {dbView.loose.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="px-3 py-4 text-center text-text-secondary text-[12px]">
+                      全部实例都已归入集群
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-3 rounded-lg border border-dashed border-cyan-500/30 bg-cyan-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
+            数据库是<b>服务链</b>：集群（共享监听入口）→ 实例 → 宿主。它不占机柜容量，
+            也不该靠位置链来找。位置链（机房 → 机柜 → 设备）只表达物理归属，
+            两者在宿主处交汇。
+          </div>
         </>
       )}
 
