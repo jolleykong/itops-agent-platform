@@ -51,6 +51,14 @@ export interface RelNode {
    */
   osFamily?: string;
   osVersion?: string;
+  /**
+   * 数据库实例的拓扑形态（cipipe 派生，2026-11-29）
+   *
+   * rac-member / standalone / local-only / unknown。
+   * 集群只覆盖 84/114 台实例，剩下的不能靠「没有集群父边」反推身份 ——
+   * 那分不清「真单点」和「漏归类」。所以由 cipipe 打显式枚举，这里画徽章。
+   */
+  dbTopology?: string;
 }
 
 export interface RelEdge {
@@ -95,8 +103,20 @@ const CLASS_STYLE: Record<string, { fill: string; stroke: string; text: string }
   UPS: { fill: '#FAEEDA', stroke: '#BA7517', text: '#412402' },
 };
 
-const CLASS_LABEL: Record<string, string> = {
-  Server: '物理服务器',
+/**
+ * 数据库实例的拓扑形态徽章（cipipe db_topology）
+ *
+ * 颜色语义与「缺数据」直接挂钩：unknown 用红色，是因为它意味着宿主没解析出来，
+ * 需要人去补，而不是一种正常的部署形态。
+ */
+const DB_TOPO_STYLE: Record<string, { short: string; color: string; full: string }> = {
+  'rac-member': { short: 'RAC', color: '#185FA5', full: 'RAC 集群成员' },
+  standalone: { short: '单点', color: '#854F0B', full: '单点实例（独占宿主/单机多库）' },
+  'local-only': { short: '本机', color: '#8A8A85', full: '仅本机可达（回环或无地址）' },
+  unknown: { short: '待确认', color: '#C0392B', full: '待确认（宿主未解析）' },
+};
+
+const CLASS_LABEL: Record<string, string> = {  Server: '物理服务器',
   Hypervisor: '虚拟化宿主',
   VirtualMachine: '虚拟机',
   DBServer: '数据库实例',
@@ -925,6 +945,9 @@ export default function CiRelationExplorer({
                           + (t.node.osFamily
                               ? `\n操作系统：${t.node.osFamily}${t.node.osVersion ? ' ' + t.node.osVersion : ''}`
                               : '')
+                          + (t.node.dbTopology && DB_TOPO_STYLE[t.node.dbTopology]
+                              ? `\n拓扑形态：${DB_TOPO_STYLE[t.node.dbTopology].full}`
+                              : '')
                           + '\n双击：以此为中心 ｜ 单击：看平级列表'}
                       </title>
                       <rect
@@ -955,6 +978,18 @@ export default function CiRelationExplorer({
                         >
                           {t.node.osFamily}
                           {t.node.osVersion ? ` ${t.node.osVersion}` : ''}
+                        </text>
+                      )}
+                      {/* 拓扑形态徽章：单点库也要能自证身份。
+                          与 OS 徽章同位置（DBServer 没有 OS，不会撞）。 */}
+                      {!t.node.osFamily && t.node.dbTopology && DB_TOPO_STYLE[t.node.dbTopology] && (
+                        <text
+                          x={t.x + NODE_W - 8} y={t.y - 6}
+                          textAnchor="end" fontSize={9.5}
+                          fill={DB_TOPO_STYLE[t.node.dbTopology].color}
+                          style={{ pointerEvents: 'none', fontWeight: 500 }}
+                        >
+                          {DB_TOPO_STYLE[t.node.dbTopology].short}
                         </text>
                       )}
                       <text
@@ -1015,6 +1050,14 @@ export default function CiRelationExplorer({
                   <span style={{ color: '#185FA5', fontWeight: 500 }}>
                     {focusNode.osFamily}
                     {focusNode.osVersion ? ` ${focusNode.osVersion}` : ''}
+                  </span>
+                </div>
+              )}
+              {focusNode.dbTopology && DB_TOPO_STYLE[focusNode.dbTopology] && (
+                <div style={{ fontSize: 11, marginBottom: 2 }}>
+                  <span style={{ color: '#9ca3af' }}>拓扑形态：</span>
+                  <span style={{ color: DB_TOPO_STYLE[focusNode.dbTopology].color, fontWeight: 500 }}>
+                    {DB_TOPO_STYLE[focusNode.dbTopology].full}
                   </span>
                 </div>
               )}

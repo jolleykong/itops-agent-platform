@@ -87,6 +87,15 @@ export interface RelNode {
    */
   osFamily?: string;
   osVersion?: string;
+  /**
+   * 数据库实例的拓扑形态（cipipe 派生，2026-11-29，dbclusters.classify）
+   *
+   * rac-member / standalone / local-only / unknown。
+   * 为什么要有：集群只覆盖 84/114 台实例，剩下 30 条靠「没有 dbcluster_id」
+   * 推断不出「真单点」还是「没归类」。打在节点上让单点库自证身份，
+   * 也不必给每个单点库造 1 成员集群。
+   */
+  dbTopology?: string;
   /** 网络轴层级：交换机为 CDP 层级（0=核心/出口）；终端设备为其接入交换机层级+1 */
   netLayer?: number;
   /**
@@ -350,6 +359,12 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
         node.osFamily = fam;
         node.osVersion = ver;
       }
+    }
+    if (r.class === 'DBServer') {
+      // 拓扑形态：让单点/本机/待确认的实例在图上也有身份标签，
+      // 而不是靠「没有集群边」反推（反推分不清单点和漏归类）。
+      const topo = fieldStr(r.fields, 'db_topology');
+      if (topo) node.dbTopology = topo;
     }
     nodes.set(key, node);
   }

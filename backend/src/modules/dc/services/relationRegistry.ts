@@ -148,7 +148,7 @@ const EXTRA_FIELDS: Record<string, string[]> = {
            'osfamily_name', 'osversion_name'],
   Hypervisor: ['managementip'],
   VirtualMachine: ['managementip', 'osfamily_name'],
-  DBServer: [],
+  DBServer: ['db_topology', 'db_listener_ip'],
   // 数据库集群（cipipe 派生：同监听地址跨多宿主）：地址与形态是它的核心属性，
   // 看板节点上要能直接看到 SCAN IP 与 RAC/共享监听 的区分。
   DBCluster: ['listener_ip', 'cluster_type', 'description'],

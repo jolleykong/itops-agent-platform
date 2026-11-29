@@ -107,7 +107,9 @@ const SELF_FIELDS: Record<string, string> = {
   VirtualMachine: 'name,status,osfamily_name,managementip,virtualhost_id,virtualhost_id_friendlyname',
   // dbcluster_id / dbcluster_name：所属集群（cipipe 派生，2026-11-29）。
   // 不带这两个字段，实例的「上级链」里就看不到它在哪个集群里。
-  DBServer: 'name,status,system_id,system_id_friendlyname,dbcluster_id,dbcluster_name,db_listener_ip',
+  // db_topology：拓扑形态（rac-member/standalone/local-only/unknown），
+  // 让单点库在链路里也能自证身份，而不是靠「没有集群」反推。
+  DBServer: 'name,status,system_id,system_id_friendlyname,dbcluster_id,dbcluster_name,db_listener_ip,db_topology',
   // 数据库集群：继承 FunctionalCI，**没有 status 字段**（不设生命周期），
   // 所以不能沿用 MIN_FIELDS 的 name,status —— status 不存在会走降级重试。
   DBCluster: 'name,listener_ip,cluster_type,description',
