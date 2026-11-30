@@ -22,7 +22,7 @@
 ## 2. 环境与当前版本
 - 服务器 kksvr 10.0.1.116；expect `/tmp/sshrun.sh`+`/tmp/scprun.sh`（<redacted>；/tmp 会清理需重建；连续建连过多触发 sshd 限流等 5~10 分钟）。
 - itops-fork 源码 `/root/kk/itops-agent-platform-main`，生产 `/opt/itops`，前端宿主 8080；**restart 不换镜像，up -d 才换**。build：`docker build -f docker/Dockerfile.backend(-frontend) -t itops-{backend,frontend}:kkv-<版本> .`（chown 2-3 分钟）。
-- 当前版本：itops `kkv-3.2.17`，iTop `kkv-3.1.7`，cipipe `kkv-0.5.30`。
+- 当前版本：itops `kkv-3.2.17`，iTop `kkv-3.1.7`，cipipe `kkv-0.5.31`。
 - PG 开发实例 itops-pg:5433（宿主 5432 是 Zabbix 系统 PG，不可动）。
 
 ## 3. 数据库与存储（2026-11-30 重大变更）
