@@ -43,7 +43,7 @@
 
 ## 操作纪律（摘要，完整版见 MEMORY.md）
 
-1. **发布**：itops-backend/frontend、itop-sync、itop-web 每次改动必须升小版本 + 打 tag `kkv-<版本>` + 基于 tag 构建；提交前做凭据扫描。当前 itops 侧 `kkv-3.2.4`，iTop 侧 `kkv-3.1.1`。
+1. **发布**：itops-backend/frontend、itop-sync、itop-web 每次改动必须升小版本 + 打 tag `kkv-<版本>` + 基于 tag 构建；提交前做凭据扫描。当前 itops 侧 `kkv-3.2.17`，iTop 侧 `kkv-3.1.7`，cipipe 侧 `kkv-0.5.25`（以根 `HANDOFF.md`「当前版本」为准，此处随发布同步更新）。
 2. **切换镜像**：改 `/opt/{itops,itop}/docker-compose.yml` 的 image tag 后 `docker compose up -d`；`restart` 不换镜像；旧 compose 留 `.bak`。
 3. **远程操作**：服务器 `10.0.1.116`，expect 脚本 `/tmp/sshrun.sh`、`/tmp/scprun.sh`（`/tmp` 会清理，需重建）；scp 逐文件传 + sleep 1 + 双端 MD5 校验。
 4. **数据库兼容层**：生产用 MariaDB（`aiops` + `itop` 同实例），SQLite 仅回滚；循环里同步 DB 写入超几十次必须分批 + 批间让出 event loop，否则冻结 event loop 引发 `socket hang up`。
