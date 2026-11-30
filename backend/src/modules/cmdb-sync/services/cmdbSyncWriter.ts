@@ -455,6 +455,33 @@ export function parseUPosition(description?: string): number | null {
   return Number.isFinite(u) && u > 0 ? u : null;
 }
 
+/**
+ * 结构化 U 位（iTop kkv-3.1.6 的 rack_u_start / rack_u_end）→ 起始 U。
+ *
+ * 为什么优先于 description 正则：
+ *   description 是 Synchro `update=1` 字段，每轮同步（4h）用采集值整段覆盖，
+ *   台账写进去的「位置:Uxx」活不过一轮。rack_u_start 不在任何 DS 列里，
+ *   Synchro 不会碰，是真正稳定的位置来源。
+ *
+ * REST 对未填的整型字段返回 0 或空串，两者都视为「没有」。
+ */
+export function parseStructuredU(start?: string | number | null,
+                                end?: string | number | null): number | null {
+  const s = Number(start);
+  if (!Number.isFinite(s) || s <= 0) return null;
+  return Math.trunc(s);
+}
+
+/** 结构化结束 U（可空）：有值且 ≥ 起始 U 才算数 */
+export function parseStructuredUEnd(end?: string | number | null,
+                                    startU?: number | null): number | null {
+  const e = Number(end);
+  if (!Number.isFinite(e) || e <= 0) return null;
+  const e2 = Math.trunc(e);
+  if (startU !== null && startU !== undefined && e2 < startU) return null;
+  return e2;
+}
+
 /** iTop Rack 数字 id → 平台 dc_racks.id（经 cmdb_sync_state 的 Rack idMap） */
 export function findRackPlatformId(itopRackId: string): string | null {
   if (!itopRackId) return null;
@@ -536,6 +563,10 @@ export function syncDeviceSlot(
   deviceType: 'server' | 'network_device' | 'pdu' | 'ups' | 'other',
   itopRackId: string | undefined,
   description?: string,
+  /** 结构化起始 U（iTop rack_u_start，kkv-3.1.6）；优先于 description 正则 */
+  structuredU?: string | number | null,
+  /** 结构化结束 U（iTop rack_u_end）；台账常只给起始 U，此时为空 */
+  structuredUEnd?: string | number | null,
 ): SlotSyncResult {
   const existing = deviceId
     ? (db
@@ -555,11 +586,19 @@ export function syncDeviceSlot(
     return { action: 'skip', message: deviceId ? '机柜未关联，跳过挂柜' : '设备未落库，跳过挂柜' };
   }
 
-  const needU = deviceHeightU(deviceType);
+  // 高度口径：结构化 U 区间优先（台账给了「第几 U 到第几 U」就照它算），
+  // 否则按设备类型默认高度（server=2U，其余 1U）。
+  const structStart = parseStructuredU(structuredU);
+  const structEnd = parseStructuredUEnd(structuredUEnd, structStart);
+  const structSpan = structStart !== null && structEnd !== null
+    ? structEnd - structStart + 1
+    : 0;
+  const needU = Math.max(deviceHeightU(deviceType), structSpan);
 
   // ── 已有槽位：台账 U 对齐 / 高度校准 / 换柜 ──
   if (existing) {
-    const descU = parseUPosition(description);
+    // 台账 U 位：结构化字段（稳定）> description 正则（会被 Synchro 覆盖）
+    const descU = structStart ?? parseUPosition(description);
 
     if (existing.rack_id === rackId) {
       // 1) 台账起始 U 对齐（iTop 是唯一事实源）：目标区间空闲且在柜内才移动，被占则保持原位
@@ -619,7 +658,7 @@ export function syncDeviceSlot(
   }
 
   // ── 新挂柜：台账起始 U + 类型高度，区间冲突顺延 ──
-  const descU = parseUPosition(description);
+  const descU = structStart ?? parseUPosition(description);
   let startU: number | null = null;
   let note = '';
   if (descU !== null && descU + needU - 1 <= rackTotalU(rackId) && !isSpanOccupied(rackId, descU, descU + needU - 1)) {

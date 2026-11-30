@@ -51,6 +51,9 @@ interface ITopServer {
   osfamily_name?: string;
   /** iTop Rack 数字 id（Server extends DatacenterDevice，自带 rack_id 外键） */
   rack_id?: string;
+  /** 结构化 U 位（iTop kkv-3.1.6）：台账写入，比 description 里的「位置:Uxx」可靠 */
+  rack_u_start?: string | number;
+  rack_u_end?: string | number;
   /** 资产字段：BMC FRU 补齐成果（svr-MGMT 硬件层齐全；台账登记 CI 走导入时写入） */
   description?: string;
   serialnumber?: string;
@@ -78,6 +81,9 @@ interface ITopDatacenterDevice {
   finalclass?: string;
   /** iTop Rack 数字 id */
   rack_id?: string;
+  /** 结构化 U 位（iTop kkv-3.1.6）：Server/NetworkDevice/StorageSystem 都继承 */
+  rack_u_start?: string | number;
+  rack_u_end?: string | number;
   /** 资产字段（台账导入的设备多为空，空值不覆盖平台已有值） */
   networkdevicetype_id_friendlyname?: string;
   serialnumber?: string;
@@ -362,12 +368,13 @@ const serverStrategy: SyncStrategy<ITopServer> = {
   ciType: 'Server',
   oql: 'SELECT Server',
   outputFields:
-    'name, managementip, svrbizip_name, osfamily_name, organization_name, status, serialnumber, rack_id, description, model_name, brand_name',
+    'name, managementip, svrbizip_name, osfamily_name, organization_name, status, serialnumber, rack_id, rack_u_start, rack_u_end, description, model_name, brand_name',
   upsert: (fields, { existingId }) => {
     const res = upsertServer(existingId, fields);
     // 挂柜关系：rack_id 经 Rack idMap 解析后写 dc_rack_slots；
     // description 携带台账「位置:Uxx」标注 → 台账起始 U 命中（缺失则自动占位）
-    const slot = syncDeviceSlot(res.id, 'server', fields.rack_id, fields.description);
+    const slot = syncDeviceSlot(res.id, 'server', fields.rack_id, fields.description,
+      fields.rack_u_start, fields.rack_u_end);
     return {
       platformId: res.id,
       action: res.action,
@@ -383,7 +390,7 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
   // （按名字占位挂柜产生双份槽位）。排除后仅剩真正的机房设备（NetworkDevice/PDU/UPS/StorageSystem...）
   oql: "SELECT DatacenterDevice WHERE finalclass != 'Server'",
   outputFields:
-    'name, description, managementip, finalclass, organization_name, serialnumber, rack_id, networkdevicetype_id_friendlyname, model_name, brand_name, status',
+    'name, description, managementip, finalclass, organization_name, serialnumber, rack_id, rack_u_start, rack_u_end, networkdevicetype_id_friendlyname, model_name, brand_name, status',
   upsert: (fields, { existingId }) => {
     const res = upsertDatacenterDevice(existingId, fields);
     // 挂柜关系：U 位优先从 description 台账标注「位置：Uxx」解析
@@ -394,11 +401,13 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
       : 'other';
     let slot;
     if (res.id) {
-      slot = syncDeviceSlot(res.id, slotType, fields.rack_id, fields.description);
+      slot = syncDeviceSlot(res.id, slotType, fields.rack_id, fields.description,
+        fields.rack_u_start, fields.rack_u_end);
     } else if (fields.rack_id) {
       // 无 IP 设备（Unity 存储、命名交换机等）无法进 network_devices（要求唯一 IP），
       // 用设备名做占位挂柜（device_type='other'），3D 机柜可见占用、显示设备名
-      slot = syncDeviceSlot(fields.name, 'other', fields.rack_id, fields.description);
+      slot = syncDeviceSlot(fields.name, 'other', fields.rack_id, fields.description,
+        fields.rack_u_start, fields.rack_u_end);
     }
     return {
       platformId: res.id,
