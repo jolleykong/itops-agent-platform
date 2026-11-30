@@ -59,6 +59,13 @@ export interface RelNode {
    * 那分不清「真单点」和「漏归类」。所以由 cipipe 打显式枚举，这里画徽章。
    */
   dbTopology?: string;
+  /** 应用服务静态声明（kkv-3.2.16）：与后端 RelNode 同形，用于虚线 + 未监控标注 */
+  appService?: {
+    serviceType?: string;
+    monitored?: string;
+    source?: string;
+    dataLayer?: string;
+  };
 }
 
 export interface RelEdge {
