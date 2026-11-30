@@ -588,12 +588,20 @@ export function syncDeviceSlot(
 
   // 高度口径：结构化 U 区间优先（台账给了「第几 U 到第几 U」就照它算），
   // 否则按设备类型默认高度（server=2U，其余 1U）。
+  // ⚠️ 必须 structSpan || 默认值，**不能取 max** —— 见下方 needU 说明。
   const structStart = parseStructuredU(structuredU);
   const structEnd = parseStructuredUEnd(structuredUEnd, structStart);
   const structSpan = structStart !== null && structEnd !== null
     ? structEnd - structStart + 1
     : 0;
-  const needU = Math.max(deviceHeightU(deviceType), structSpan);
+  // 高度口径：结构化 U 区间**优先且唯一**（iTop 是唯一事实源）。
+  // 没有结构化区间时才按设备类型默认（server=2U，其余 1U）。
+  //
+  // ⚠️ 这里必须是 structSpan || 默认值，**不能取 max**：
+  // 台账明确写「U16」而模型是 1U 机（Lenovo 3350M5 = x3550 M5 = 1U）时，
+  // 取 max 会把 1U 抬成 2U，在密集 1U 机柜里让相邻三台机器互相压占，
+  // 后进的那台被挤到「自动占位」—— 位置看着有，其实全错位。
+  const needU = structSpan > 0 ? structSpan : deviceHeightU(deviceType);
 
   // ── 已有槽位：台账 U 对齐 / 高度校准 / 换柜 ──
   if (existing) {
@@ -639,13 +647,20 @@ export function syncDeviceSlot(
       return { action: 'update', message: `高度校准冲突，重新占位 U${free}-${free + needU - 1}` };
     }
 
-    // 3) 换柜：优先保留台账起始 U 并按类型高度展开，冲突/超容则重新占位
-    const keepEnd = existing.start_u + needU - 1;
-    if (keepEnd <= rackTotalU(rackId) && !isSpanOccupied(rackId, existing.start_u, keepEnd, existing.id)) {
-      db.prepare(
-        "UPDATE dc_rack_slots SET rack_id = ?, end_u = ?, updated_at = datetime('now','localtime') WHERE id = ?",
-      ).run(rackId, keepEnd, existing.id);
-      return { action: 'update', message: `换柜，保留 U${existing.start_u}-${keepEnd}` };
+    // 3) 换柜：新柜里的位置**以台账为准**（descU）。旧柜的 U 号在新柜没有意义，
+    //    照搬会把设备塞到新柜的同一 U 号上 —— 那里通常已被别人占着。
+    //    台账 U 被占/超容时退回旧 U，再不成自动占位。
+    const cands: number[] = descU !== null && descU !== existing.start_u
+      ? [descU, existing.start_u]
+      : [existing.start_u];
+    for (const candU of cands) {
+      const candEnd = candU + needU - 1;
+      if (candEnd <= rackTotalU(rackId) && !isSpanOccupied(rackId, candU, candEnd, existing.id)) {
+        db.prepare(
+          "UPDATE dc_rack_slots SET rack_id = ?, start_u = ?, end_u = ?, updated_at = datetime('now','localtime') WHERE id = ?",
+        ).run(rackId, candU, candEnd, existing.id);
+        return { action: 'update', message: `换柜到 U${candU}-${candEnd}` };
+      }
     }
     const free = findFreeStartU(rackId, needU);
     if (free === null) {
