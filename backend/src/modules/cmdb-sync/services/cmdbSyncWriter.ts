@@ -530,14 +530,17 @@ function isSpanOccupied(rackId: string, startU: number, endU: number, excludeSlo
 }
 
 /**
- * 设备默认高度（U）：sync 落槽位时按类型展开 U 位区间。
- * 台账只登记「起始 U 位」（区间第一个 U），高度按类型默认：
- *   - 服务器 2U
- *   - 网络设备 / PDU / UPS 1U
- *   - 存储等无 IP 占位设备（'other'）不假设高度 → 留空，仅记起始 U（1U 占位渲染）
+ * 设备默认高度（U）：仅在 iTop 没有结构化 U 区间（rack_u_start/rack_u_end）时兜底。
+ *
+ * 历史设计按类型猜（server=2U），那是「还没有结构化 U 位」时期的权宜。
+ * 现在 iTop 的结构化区间才是事实源，兜底再猜 2U 只会把 1U 机抬成 2U：
+ * 密集机柜里相邻三台 1U 互相压占，后进的那台被挤去自动占位 ——
+ * 位置看着有，其实全错位。为兼容旧数据，兜底统一 1U。
+ *
+ * 真 2U/4U 设备要准确占位，应在 iTop 给 rack_u_end（或台账「位置」写区间 8-9）。
  */
-function deviceHeightU(deviceType: 'server' | 'network_device' | 'pdu' | 'ups' | 'other'): number {
-  return deviceType === 'server' ? 2 : 1;
+function deviceHeightU(_deviceType: 'server' | 'network_device' | 'pdu' | 'ups' | 'other'): number {
+  return 1;
 }
 
 export interface SlotSyncResult {
@@ -551,9 +554,9 @@ export interface SlotSyncResult {
  * 规则：
  *   - iTop 无机柜关联且平台已有槽位 → 摘除槽位（解除挂柜，iTop 是唯一事实源）
  *   - 设备未落库（platformId 空）且无槽位 → skip
- *   - 已有槽位：同柜时先对齐台账起始 U（区间空闲才移动），再按类型默认高度校准 end_u；换柜保留台账起始 U
- *   - 无槽位：台账起始 U + 类型高度可用则直落（区间冲突顺延），否则自动占首个空闲区间
- *   - 高度口径：server=2U，network_device/pdu/ups=1U，other（存储等）留空仅记起始 U
+ *   - 已有槽位：同柜时先对齐台账起始 U（区间空闲才移动），再按高度校准 end_u；换柜保留台账起始 U
+ *   - 无槽位：台账起始 U + 高度可用则直落（区间冲突顺延），否则自动占首个空闲区间
+ *   - 高度口径：结构化 U 区间优先（iTop 事实源），缺省兜底 1U
  *
  * @param deviceId   平台设备 id（servers.id / network_devices.id / dc_pdus.id / 占位=设备名）
  * @param deviceType dc_rack_slots.device_type：'server' | 'network_device' | 'pdu' | 'ups' | 'other'
@@ -586,8 +589,6 @@ export function syncDeviceSlot(
     return { action: 'skip', message: deviceId ? '机柜未关联，跳过挂柜' : '设备未落库，跳过挂柜' };
   }
 
-  // 高度口径：结构化 U 区间优先（台账给了「第几 U 到第几 U」就照它算），
-  // 否则按设备类型默认高度（server=2U，其余 1U）。
   // ⚠️ 必须 structSpan || 默认值，**不能取 max** —— 见下方 needU 说明。
   const structStart = parseStructuredU(structuredU);
   const structEnd = parseStructuredUEnd(structuredUEnd, structStart);
@@ -595,7 +596,7 @@ export function syncDeviceSlot(
     ? structEnd - structStart + 1
     : 0;
   // 高度口径：结构化 U 区间**优先且唯一**（iTop 是唯一事实源）。
-  // 没有结构化区间时才按设备类型默认（server=2U，其余 1U）。
+  // 没有结构化区间时兜底 1U（不再按类型猜 2U，见 deviceHeightU）。
   //
   // ⚠️ 这里必须是 structSpan || 默认值，**不能取 max**：
   // 台账明确写「U16」而模型是 1U 机（Lenovo 3350M5 = x3550 M5 = 1U）时，
