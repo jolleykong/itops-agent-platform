@@ -26,7 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
  * OS 从「独立节点」改为「设备属性」（RelNode.osFamily / osVersion）。
  * 旧实现的 226 条 os 边里 189 条是同名镜像（同一台机器画两遍）。
  */
-export type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack';
+export type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'uses';
 
 export interface RelNode {
   key: string;
@@ -76,6 +76,7 @@ const AXIS_COLOR: Record<RelAxis, string> = {
   storage: '#993C1D',
   db: '#185FA5',
   rack: '#888780',
+  uses: '#993C1D',
 };
 
 const AXIS_LABEL: Record<RelAxis, string> = {
@@ -84,6 +85,7 @@ const AXIS_LABEL: Record<RelAxis, string> = {
   storage: '存储轴',
   db: '数据库',
   rack: '位置',
+  uses: '应用依赖',
 };
 
 const CLASS_STYLE: Record<string, { fill: string; stroke: string; text: string }> = {
@@ -101,6 +103,8 @@ const CLASS_STYLE: Record<string, { fill: string; stroke: string; text: string }
   Location: { fill: '#E8EDF3', stroke: '#3F5A73', text: '#1C2B38' },
   PDU: { fill: '#FAEEDA', stroke: '#BA7517', text: '#412402' },
   UPS: { fill: '#FAEEDA', stroke: '#BA7517', text: '#412402' },
+  // 应用服务：静态声明（非采集），虚线边框与承载节点区分
+  AppService: { fill: '#FBEAF0', stroke: '#993556', text: '#4B1528' },
 };
 
 /**
@@ -128,6 +132,7 @@ const CLASS_LABEL: Record<string, string> = {  Server: '物理服务器',
   Location: '机房',
   PDU: 'PDU',
   UPS: 'UPS',
+  AppService: '应用服务',
 };
 
 const NODE_W = 172;
@@ -183,7 +188,7 @@ export default function CiRelationExplorer({
   //   让用户按需加深，比每次都全量渲染更好用。
   const [depth, setDepth] = useState<number | 'all'>(2);
   const [activeAxes, setActiveAxes] = useState<Set<RelAxis>>(
-    new Set(['host', 'network', 'storage', 'db', 'rack', 'os'] as RelAxis[]),
+    new Set(['host', 'network', 'storage', 'db', 'rack', 'os', 'uses'] as RelAxis[]),
   );
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -925,6 +930,9 @@ export default function CiRelationExplorer({
                       stroke={AXIS_COLOR[t.axis ?? 'host']}
                       strokeWidth={1.2}
                       opacity={dim ? 0.15 : 0.55}
+                      // 依赖边用虚线：与承载实线视觉分开，避免把「服务连库」
+                      // 误读成「库挂在服务下」（多对多 vs 唯一父）
+                      strokeDasharray={t.axis === 'uses' ? '5 4' : undefined}
                     />
                   );
                 })}
@@ -947,6 +955,13 @@ export default function CiRelationExplorer({
                               : '')
                           + (t.node.dbTopology && DB_TOPO_STYLE[t.node.dbTopology]
                               ? `\n拓扑形态：${DB_TOPO_STYLE[t.node.dbTopology].full}`
+                              : '')
+                          + (t.node.appService
+                              ? `\n应用服务：${t.node.appService.serviceType ?? ''}`
+                                + ` · 监控=${t.node.appService.monitored ?? 'unknown'}`
+                                + ` · 来源=${t.node.appService.source ?? 'static'}`
+                                + (t.node.appService.monitored === 'no'
+                                    ? '（未纳管，静态声明）' : '')
                               : '')
                           + '\n双击：以此为中心 ｜ 单击：看平级列表'}
                       </title>
@@ -990,6 +1005,19 @@ export default function CiRelationExplorer({
                           style={{ pointerEvents: 'none', fontWeight: 500 }}
                         >
                           {DB_TOPO_STYLE[t.node.dbTopology].short}
+                        </text>
+                      )}
+                      {/* 应用服务徽章：未监控的显式标出，别让人误以为已纳管。
+                          与 OS/拓扑徽章同位置（AppService 没有 OS/dbTopology）。 */}
+                      {t.node.appService && (
+                        <text
+                          x={t.x + NODE_W - 8} y={t.y - 6}
+                          textAnchor="end" fontSize={9.5}
+                          fill={t.node.appService.monitored === 'no' ? '#C0392B' : '#993556'}
+                          style={{ pointerEvents: 'none', fontWeight: 500 }}
+                        >
+                          {t.node.appService.monitored === 'no' ? '未监控' :
+                            (t.node.appService.monitored ?? '服务')}
                         </text>
                       )}
                       <text

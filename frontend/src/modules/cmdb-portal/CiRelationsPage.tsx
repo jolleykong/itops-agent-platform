@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../../lib/api';
 import CiTopologyCanvas from './CiTopologyCanvas';
 
-type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'os';
+type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'os' | 'uses';
 
 interface RelNode {
   key: string;
@@ -86,6 +86,7 @@ const AXIS_LABEL: Record<RelAxis, string> = {
   db: '数据库',
   rack: '位置',
   os: '运行层',
+  uses: '应用依赖',
 };
 
 const AXIS_BADGE: Record<RelAxis, string> = {
@@ -95,6 +96,7 @@ const AXIS_BADGE: Record<RelAxis, string> = {
   db: 'b',
   rack: '',
   os: 'g',
+  uses: 'o',
 };
 
 const PAGE_SIZE = 50;
@@ -260,7 +262,7 @@ export default function CiRelationsPage() {
             <a className={axisFilter === '' ? 'on' : ''} onClick={() => { setAxisFilter(''); setPage(0); }}>
               全部轴
             </a>
-            {(['network', 'host', 'storage', 'db', 'rack', 'os'] as RelAxis[]).map(a => (
+            {(['network', 'host', 'storage', 'db', 'rack', 'os', 'uses'] as RelAxis[]).map(a => (
               <a
                 key={a}
                 className={axisFilter === a ? 'on' : ''}

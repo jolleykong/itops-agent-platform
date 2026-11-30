@@ -96,6 +96,13 @@ export interface RelNode {
    * 也不必给每个单点库造 1 成员集群。
    */
   dbTopology?: string;
+  /** 应用服务（kkv-3.2.16）：静态声明，非采集。看板据此画虚线 + 未监控标注。 */
+  appService?: {
+    serviceType?: string;
+    monitored?: string;
+    source?: string;
+    dataLayer?: string;
+  };
   /** 网络轴层级：交换机为 CDP 层级（0=核心/出口）；终端设备为其接入交换机层级+1 */
   netLayer?: number;
   /**
@@ -184,6 +191,9 @@ const GRAPH_CLASSES = [
   'UPS',
   // 存储卷：由 cipipe storage 从 Zabbix 卷清单写入，形成「存储系统 ← 卷」
   'LogicalVolume',
+  // 应用服务（cipipe appdeps 静态声明，kkv-3.2.16）。不进承载树，只经
+  // uses 轴连库；host_id 是它的承载父（唯一父，不占机柜容量）。
+  'AppService',
 ] as const;
 
 interface RawCi {
@@ -304,6 +314,39 @@ async function fetchItopAdjacency(): Promise<ItopAdjacency[]> {
   }
 }
 
+/** 应用服务 → 数据库实例的多对多依赖边（AppServiceUsesDB 中间类） */
+interface AppServiceUse {
+  appId: number;
+  dbId: number;
+  role?: string;
+}
+
+/** 拉 cipipe appdeps 写入的依赖边，失败静默为空，不拖垮整图 */
+async function fetchAppServiceUses(): Promise<AppServiceUse[]> {
+  try {
+    const res = await itopClient.getObjects<Record<string, unknown>>(
+      'AppServiceUsesDB', 'SELECT AppServiceUsesDB',
+      'appservice_id,dbserver_id,role',
+    );
+    if (!res.success || !res.data) {
+      logger.warn(`ciRelationGraph: 拉取 AppServiceUsesDB 失败 ${res.error ?? ''}`);
+      return [];
+    }
+    const out: AppServiceUse[] = [];
+    for (const entry of Object.values(res.data.objects)) {
+      const appId = fieldNum(entry.fields, 'appservice_id');
+      const dbId = fieldNum(entry.fields, 'dbserver_id');
+      if (!appId || !dbId) continue;
+      out.push({ appId, dbId, role: fieldStr(entry.fields, 'role') });
+    }
+    logger.info(`ciRelationGraph: CMDB 应用依赖边 ${out.length} 条`);
+    return out;
+  } catch (err) {
+    logger.warn(`ciRelationGraph: 拉取 AppServiceUsesDB 异常 ${(err as Error).message}`);
+    return [];
+  }
+}
+
 /**
  * 构建全量 CI 关系图。
  * @param includeDup 是否包含 __DUP_* / 弃用状态对象（默认剔除，仅统计里计数）
@@ -370,6 +413,15 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
       // 而不是靠「没有集群边」反推（反推分不清单点和漏归类）。
       const topo = fieldStr(r.fields, 'db_topology');
       if (topo) node.dbTopology = topo;
+    }
+    if (r.class === 'AppService') {
+      // 静态声明的服务：显式标注「未监控」，别让人误以为已纳管。
+      node.appService = {
+        serviceType: fieldStr(r.fields, 'service_type'),
+        monitored: fieldStr(r.fields, 'monitored'),
+        source: fieldStr(r.fields, 'source'),
+        dataLayer: fieldStr(r.fields, 'data_layer'),
+      };
     }
     nodes.set(key, node);
   }
@@ -445,6 +497,40 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
   if (nameFallback > 0) {
     logger.warn(`ciRelationGraph: 友好名降级匹配 ${nameFallback} 条（数字外键缺失，建议治理）`);
   }
+
+  // ── uses 轴（kkv-3.2.16）：应用服务 → 宿主 + 所连数据库 ──
+  // 与上面的承载轴分开处理：依赖是多对多，且**不占容量、不计层级深度**。
+  // 数据来自 cipipe appdeps 静态声明写入的 AppService.host_id +
+  // AppServiceUsesDB 中间类（dbservers_list）。
+  let usesEdges = 0;
+  for (const r of raw) {
+    if (r.class !== 'AppService' || isHiddenFromChain(r.name, r.status, includeDup)) continue;
+    const svcKey = nodeKey(r.class, r.name);
+
+    // ① 承载父：宿主 Server（唯一父，随宿主走，不占机柜容量）
+    const hostId = fieldNum(r.fields, 'host_id');
+    const hostKey = hostId ? byId.get(`Server:${hostId}`) : undefined;
+    if (hostKey && nodes.has(hostKey)) {
+      if (addEdge(svcKey, hostKey, 'uses', '运行在', 'itop', true)) usesEdges += 1;
+    } else {
+      const hostName = fieldStr(r.fields, 'host_name');
+      const fb = resolveByName(hostName, ['Server']);
+      if (fb && addEdge(svcKey, fb, 'uses', '运行在', 'itop', false)) usesEdges += 1;
+    }
+
+  }
+  // ② 依赖边：拉中间类 AppServiceUsesDB，用数字外键精确解析两端。
+  // 不依赖 iTop 是否返回 dbservers_list 嵌套集合 —— 中间类在 iTop 里是
+  // 独立对象，单独查最稳（同网络邻接 fetchItopAdjacency 的做法）。
+  const usesLinks = await fetchAppServiceUses();
+  for (const l of usesLinks) {
+    const svcKey = byId.get(`AppService:${l.appId}`);
+    const dbKey = byId.get(`DBServer:${l.dbId}`);
+    if (!svcKey || !dbKey || !nodes.has(svcKey) || !nodes.has(dbKey)) continue;
+    const relation = l.role ? `连接数据库（${l.role}）` : '连接数据库';
+    if (addEdge(svcKey, dbKey, 'uses', relation, 'itop', true)) usesEdges += 1;
+  }
+  logger.info(`ciRelationGraph: uses 轴边 ${usesEdges} 条（服务→宿主 + 服务→库）`);
 
   // ── 网络轴：只读 CMDB（lnkConnectableCIToNetworkDevice，由 cipipe netadj 写入）──
   const adjacency = await fetchItopAdjacency();
@@ -609,6 +695,7 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
     network: nativeNodes.filter(n => n.axes.includes('network')).length,
     db: nativeNodes.filter(n => n.axes.includes('db')).length,
     rack: nativeNodes.filter(n => n.axes.includes('rack')).length,
+    uses: nativeNodes.filter(n => n.axes.includes('uses')).length,
   };
 
   // ── 网络轴根源聚合 ──

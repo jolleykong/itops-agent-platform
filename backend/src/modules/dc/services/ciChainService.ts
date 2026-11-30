@@ -113,6 +113,9 @@ const SELF_FIELDS: Record<string, string> = {
   // 数据库集群：继承 FunctionalCI，**没有 status 字段**（不设生命周期），
   // 所以不能沿用 MIN_FIELDS 的 name,status —— status 不存在会走降级重试。
   DBCluster: 'name,listener_ip,cluster_type,description',
+  // 应用服务（cipipe appdeps 静态声明）：monitored/data_layer 用于右栏标注
+  // 「未监控」，host_id 找承载宿主；dbservers_list 不在 FIELD_MAP（走中间类）
+  AppService: 'name,host_id,host_id_friendlyname,service_type,instance_key,monitored,source,data_layer,description',
   NetworkDevice: 'name,status,managementip,brand_name,model_name,rack_id,rack_id_friendlyname',
   StorageSystem: 'name,status,brand_name,model_name,rack_id,rack_id_friendlyname',
   PDU: 'name,status,rack_id,rack_id_friendlyname',
@@ -444,6 +447,9 @@ const CHILDREN_QUERIES: Record<string, RelationQuery[]> = {
     { className: 'Hypervisor', relation: '虚拟化宿主', oql: n => `SELECT Hypervisor WHERE server_id_friendlyname = '${esc(n)}'`, fields: 'name,status,managementip' },
     { className: 'VirtualMachine', relation: '直挂虚拟机', oql: n => `SELECT VirtualMachine WHERE virtualhost_id_friendlyname = '${esc(n)}'`, fields: 'name,status,osfamily_name,managementip' },
     { className: 'DBServer', relation: '数据库实例', oql: n => `SELECT DBServer WHERE system_id_friendlyname = '${esc(n)}'`, fields: 'name,status' },
+    // 应用服务（kkv-3.2.16）：宿主上跑的静态声明服务。服务不占机柜容量，
+    // 只是「这台机器上有这些应用」；未纳管的服务也要能看见。
+    { className: 'AppService', relation: '运行的服务', oql: n => `SELECT AppService WHERE host_id_friendlyname = '${esc(n)}'`, fields: 'name,monitored,source,data_layer,service_type' },
   ],
   Hypervisor: [
     { className: 'VirtualMachine', relation: '虚拟机', oql: n => `SELECT VirtualMachine WHERE virtualhost_id_friendlyname = '${esc(n)}'`, fields: 'name,status,osfamily_name,managementip' },
@@ -460,6 +466,18 @@ const CHILDREN_QUERIES: Record<string, RelationQuery[]> = {
       relation: '成员实例',
       oql: n => `SELECT DBServer WHERE dbcluster_id_friendlyname = '${esc(n)}'`,
       fields: 'name,status,managementip,system_id_friendlyname,db_listener_ip',
+    },
+  ],
+  // 应用服务 → 所连数据库（多对多，经 AppServiceUsesDB 中间类）。
+  // 一条服务声明可连多库；依赖不占容量、不计层级深度。
+  AppService: [
+    {
+      className: 'DBServer',
+      relation: '连接数据库',
+      // iTop OQL 支持 JOIN 中间类；用 appservice_name（ExternalField）放宽匹配
+      oql: n => `SELECT DBServer AS d JOIN AppServiceUsesDB AS l ON l.dbserver_id = d.id `
+        + `WHERE l.appservice_name = '${esc(n)}'`,
+      fields: 'name,status,db_listener_ip,db_topology',
     },
   ],
 };
@@ -688,6 +706,18 @@ export async function getCiChain(params: {
       }
       break;
     }
+    case 'AppService': {
+      // 应用服务（kkv-3.2.16）：承载父 = host_id 指向的 Server。
+      // 服务不是机柜实体，不占容量；只是「跑在这台机器上」。
+      const hostId = fieldNum(f, 'host_id');
+      let host = hostId ? await parentById('Server', hostId, '运行在') : null;
+      if (!host) {
+        const hn = fieldStr(f, 'host_id_friendlyname');
+        if (hn) host = { class: 'Server', name: hn, relation: '运行在' };
+      }
+      if (host) parents.push(host);
+      break;
+    }
     default:
       break;
   }
@@ -709,8 +739,9 @@ export async function getCiChain(params: {
         name: nm,
         relation: q.relation,
         status: st,
-        ip: fieldStr(r.fields, 'managementip'),
-        extra: fieldStr(r.fields, 'osfamily_name'),
+        // DBServer 没有 managementip，退回监听地址（运维认的那个地址）
+        ip: fieldStr(r.fields, 'managementip') ?? fieldStr(r.fields, 'db_listener_ip'),
+        extra: fieldStr(r.fields, 'osfamily_name') ?? fieldStr(r.fields, 'service_type'),
       });
     }
   }

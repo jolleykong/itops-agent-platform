@@ -19,7 +19,7 @@
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
 
-type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'os';
+type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'os' | 'uses';
 
 interface RelNode {
   key: string;
@@ -76,6 +76,7 @@ const AXIS_LABEL: Record<RelAxis, string> = {
   db: '数据库',
   rack: '位置（→ 机柜）',
   os: '运行层（→ 操作系统）',
+  uses: '应用依赖（→ 库，虚线）',
 };
 
 const ORIGIN_LABEL: Record<string, string> = {
@@ -131,6 +132,10 @@ function layerOfAxis(axis: RelAxis): (n: RelNode) => number {
       return n => (n.class === 'Rack' ? 0 : 1);
     case 'storage':
       return n => (n.class === 'StorageSystem' ? 0 : 1);
+    case 'uses':
+      // 依赖轴：宿主(0) ← 应用服务(1) ← 库(2)。依赖不计入承载层级，
+      // 这里只决定本轴独立看时的横向分层，方向仍是「服务 → 库」。
+      return n => (n.class === 'Server' ? 0 : n.class === 'AppService' ? 1 : 2);
     case 'network':
     default:
       // 交换机按 CDP 层级，机器放最下层（由布局阶段按边关系修正）
@@ -305,7 +310,7 @@ export default function CiTopologyCanvas({
   return (
     <div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-        {(['host', 'network', 'os', 'db', 'rack', 'storage'] as RelAxis[]).map(a => (
+        {(['host', 'network', 'os', 'db', 'rack', 'storage', 'uses'] as RelAxis[]).map(a => (
           <button
             key={a}
             className={`btn${axis === a ? ' primary' : ''}`}

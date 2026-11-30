@@ -152,6 +152,10 @@ const EXTRA_FIELDS: Record<string, string[]> = {
   // 数据库集群（cipipe 派生：同监听地址跨多宿主）：地址与形态是它的核心属性，
   // 看板节点上要能直接看到 SCAN IP 与 RAC/共享监听 的区分。
   DBCluster: ['listener_ip', 'cluster_type', 'description'],
+  // 应用服务（cipipe appdeps 静态声明）：monitored/data_layer 决定看板标注，
+  // host_id 是承载父（走 uses 轴之外的 host_id 字段直接建边）。
+  AppService: ['host_id', 'host_name', 'service_type', 'instance_key',
+               'monitored', 'source', 'data_layer', 'declared_ref'],
   NetworkDevice: ['managementip', 'brand_name', 'model_name'],
   StorageSystem: ['brand_name', 'model_name'],
   Rack: [],
@@ -184,4 +188,7 @@ export const AXIS_META: Record<RelAxis, { label: string; desc: string }> = {
   host: { label: '宿主轴', desc: '虚拟机 → 虚拟化宿主 → 物理机' },
   db: { label: '数据库', desc: '数据库实例 → 承载对象 / 所属集群（共享监听入口）' },
   rack: { label: '位置', desc: '设备 → 所在机柜 → 所在机房' },
+  // 依赖轴（kkv-3.2.16）：服务 → 数据库实例，多对多，不占容量、不计层级深度。
+  // 与承载轴（实线）语义不同，前端必须用虚线区分，否则会把依赖误读成承载。
+  uses: { label: '应用依赖', desc: '应用服务 → 所连接的数据库实例（可多库）' },
 };

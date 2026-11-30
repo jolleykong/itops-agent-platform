@@ -23,7 +23,7 @@
 // 189 条是同名镜像，等于同一台机器画两遍），改为 Server 节点的属性
 // （osfamily_name / osversion_name），前端显示成徽章。
 // OS 没有生命周期、没有位置、没有责任人 —— 它是属性，不是资产。
-export type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack';
+export type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'uses';
 
 // ============================================================
 // 残渣 / 弃用
