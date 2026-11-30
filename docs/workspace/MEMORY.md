@@ -22,7 +22,7 @@
 ## 2. 环境与当前版本
 - 服务器 kksvr 10.0.1.116；expect `/tmp/sshrun.sh`+`/tmp/scprun.sh`（<redacted>；/tmp 会清理需重建；连续建连过多触发 sshd 限流等 5~10 分钟）。
 - itops-fork 源码 `/root/kk/itops-agent-platform-main`，生产 `/opt/itops`，前端宿主 8080；**restart 不换镜像，up -d 才换**。build：`docker build -f docker/Dockerfile.backend(-frontend) -t itops-{backend,frontend}:kkv-<版本> .`（chown 2-3 分钟）。
-- 当前版本：itops `kkv-3.2.17`，iTop `kkv-3.1.7`，cipipe `kkv-0.5.25`。
+- 当前版本：itops `kkv-3.2.17`，iTop `kkv-3.1.7`，cipipe `kkv-0.5.27`。
 - PG 开发实例 itops-pg:5433（宿主 5432 是 Zabbix 系统 PG，不可动）。
 
 ## 3. 数据库与存储（2026-11-30 重大变更）
@@ -39,7 +39,8 @@
 - OS 主机可见名 `SVR-<hostname>-<备注>`（如 `SVR-obdb01-196`、`SVR-zydb41`）；gv$instance 报的是裸主机名（`obdb01`/`zydb41`）。`osNameMatchesHost` 三规则：裸名相等 / 剥 `svr-` 前缀后剩余段等于或以 `host-` 开头 / 剥纯数字尾巴后相等（`obdb01-196`↔`obdb01`）。
 - **改名传播**：`name_refresh.refresh_names` 按 object_key 找已有 CI，只改 display_name+别名、不碰关系/属性/身份（绕开 `_maybe_promote_name` 的 view_rank 护主名）；api POST `/names/refresh`+`/recompute/full`（口令管控），web 治理总览两个按钮。改名传播到 iTop 仍需 export-itop + load-itop **两次**（Synchro 两阶段：新建对象同轮对外键不可见）。
 - **VM 命名统一（2026-11-30）**：-VM 层与 OS 合并的对象主名用 -VM（OS 已被吸收）；无 guest 层而保留 OS 名的 VS/VR 是「缺 VMware guest 监控」的信号，别强行造 -VM 名。改主名必须同步改 `ci_attribute.name` 并设 priority=1+pinned=1，否则 `_maybe_promote_name` 会因 priority 高被改回（单刷 display_name 无效）。
-- **CM 关系 CSV 导出（2026-11-30）**：web 治理总览「导出 CM 关系 CSV（含历史）」按钮，POST `/export/cm-relations` 走 X-Cipipe-Pass 口令（AUTH_ONLY_PATHS：需鉴权但非写操作）；`cm_export.export_cm_relations_csv` 导关系边+两端CI详情（名称/类型/状态/IP/SN），含全部状态。新增需鉴权的读接口时别塞 MUTATING_PATHS，用单独 AUTH_ONLY_PATHS 集合。
+- **CM 关系 CSV 导出（2026-11-30）**：web 治理总览「导出 CM 关系 CSV（含历史）」按钮，POST `/export/cm-relations` 走 X-Cipipe-Pass 口令（AUTH_ONLY_PATHS：需鉴权但非写操作）；`cm_export.export_cm_relations_csv` 导关系边+两端CI详情（名称/类型/状态/IP/SN），含全部状态+孤立CI（rel_type=（无关系））。新增需鉴权的读接口时别塞 MUTATING_PATHS，用单独 AUTH_ONLY_PATHS 集合。
+- **vCenter VM 采集已否决（0.5.26 已 revert）**：vCenter 源只采 DVS/DVPG；补 VM 采集暴露治理库重复空壳 CI，引入 19 个 strong_mismatch 冲突。先清理空壳 CI。
 - **主名被监控视角抢占（2026-11-30 根治）**：`_view_rank` 须让 BMC 优先于 proxy，且 `re_proxy_tpl` 要含 `Redis by Zabbix agent`——否则 Redis 监控(host rank10)抢物理机主名成 DB-REDIS-*、BMC SNMPv3 含 SNMP 被降 proxy(40)，Server DS 产 Redis 名→iTop 缺硬件 Server。⚠️ web 规则编辑器把规则全量快照持久化在 `/data/rules.yaml` 覆盖代码默认值，改代码必须同步改该文件。实证 obdb01 的 BMC(10.240.0.32,SN821070505) 与 XEDPServer10(10.0.10.196,SN821065681) 是两台机器，SN 兜底不成立。
 - **多视角 CI 防误下线**：同一 CI 可被物理机/Redis/BMC 多个 source_object 映射；`reconcile.ci_still_seen()` 检查本源本轮是否还有其他映射被 touch，有则 keep，避免单视角消失整台标 stale（2026-11-30 修）。
 - **带外管理口 mgmt0**：iTop 171 个 `mgmt0` 物理接口早存在且带 MAC、`ipaddress` 全空——要补 IP 不是建接口。`cipipe mgmtport report|sync`（kkv-0.5.6）已落 29 台；剩 120 台后缀是型号/用途需人工台账。
