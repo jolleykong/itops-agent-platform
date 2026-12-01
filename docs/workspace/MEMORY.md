@@ -9,7 +9,7 @@
 - **git 是交接真值**：开工核对三仓库 status 与 HANDOFF 基线；脏仓库无归属声明→停手问用户，不清理不覆盖。谁改谁提交。
 - **串行化**：tag 与服务器 10.0.1.116 全局互斥，操作前在 HANDOFF 登记占用；另一侧见占用只等待/只读。
 - **别给一次性数据修正搭机制**（2026-11-30 用户否决）：静态数据的错就在静态数据里改（改台账/直接改数据），代码只修真逻辑缺陷；新增任何抽象/配置/机制先问。
-- **命名以当前采集为准，不信旧记忆**：新 BMC/硬件名一律 **`SVR-MGMT-` 大写前缀**（如 `SVR-MGMT-10.240.0.32-obdb01`）；旧 `svr-iLo-*` / 小写 `svr-MGMT-*` 是过时脏数据，别再当事实（详见 §4）。
+- **命名以当前采集为准，不信旧记忆**：硬件/BMC 名一律 `SVR-MGMT-<带外IP>-<说明>`；旧 `svr-iLo-*`/小写 `svr-MGMT-*` 是脏数据（细节见 §4）。
 
 ## 1. 工作区与项目
 - 唯一根 `/Users/kongyan/AI_Project`（无日期层；旧路径停用，历史日志按新路径解读）。
@@ -57,9 +57,7 @@
   （running/stopped/suspended/unknown，delta 加的枚举 + details 展示项 + 中英标签）；
   数据源是 vCenter `runtime.powerState`，经 cipipe 属性 `power_state` 导出。
   DS `zbx-vms` 已登记该列（update=1/reconcile=0），staging 列 iTop 自动补。
-  ⚠️ delta 给已有类改 presentation 必须带 `_delta` 标记（祖先 merge + 新项 define），
-  否则 strict 模式直接报错；枚举值字典 key 是 `Class:X/Attribute:y/Value:z`，
-  写成 `ENUM:...` 不报错但界面生码（静默失效）。
+  ⚠️ 100 台 VM（Hyper-V、agent 视角机）无该数据，落 unknown 是诚实的；delta 写法见 §5 铁律⑦⑧。
 - **CM 关系 CSV 导出（2026-11-30）**：web 治理总览「导出 CM 关系 CSV（含历史）」按钮，POST `/export/cm-relations` 走 X-Cipipe-Pass 口令（AUTH_ONLY_PATHS：需鉴权但非写操作）；`cm_export.export_cm_relations_csv` 导关系边+两端CI详情（名称/类型/状态/IP/SN），含全部状态+孤立CI（rel_type=（无关系））。新增需鉴权的读接口时别塞 MUTATING_PATHS，用单独 AUTH_ONLY_PATHS 集合。
 - **vCenter VM 采集已否决（0.5.26 已 revert）**：vCenter 源只采 DVS/DVPG；补 VM 采集暴露治理库重复空壳 CI，引入 19 个 strong_mismatch 冲突。先清理空壳 CI。
 - **主名被监控视角抢占（2026-11-30 根治）**：`_view_rank` 须让 BMC 优先于 proxy，且 `re_proxy_tpl` 要含 `Redis by Zabbix agent`——否则 Redis 监控(host rank10)抢物理机主名成 DB-REDIS-*、BMC SNMPv3 含 SNMP 被降 proxy(40)，Server DS 产 Redis 名→iTop 缺硬件 Server。⚠️ web 规则编辑器把规则全量快照持久化在 `/data/rules.yaml` 覆盖代码默认值，改代码必须同步改该文件。实证 obdb01 的 BMC(10.240.0.32,SN821070505) 与 XEDPServer10(10.0.10.196,SN821065681) 是两台机器，SN 兜底不成立。
@@ -68,7 +66,7 @@
 
 ## 5. iTop CMDB（10.0.1.116:8081）
 - 3.3.0-1，栈 /opt/itop，口令只在 /opt/itop/.env；裁剪为纯 CMDB（45→29 模块，kkv-3.1.0），工具 `docker/tools/mkcrop.php`（须手写 selected_modules 跑 unattended-install.php，uid 33）。
-- **数据模型定制铁律**：只走 `docker/datamodel-prod/production.delta.xml`+`docker/tools/apply-datamodel.sh`。①注释放文件尾（头注释让取根取到注释、`LoadDelta` 直接 return，编译照打 installed! 但模型没变，极隐蔽）；②根加 `load="strict"`；③新类 define 必须带 `_created_in`；④编译输出不要 grep 过滤；⑤"改 delta→编译→REST 回读"三步验完；⑥`AttributeEnum.<value>` 必须带 `<code>` 子节点。新类还需 `<methods/>`（缺了报 Missing unique tag、delta 整体不加载）；FunctionalCI 子类 org_id 必填；core/create 返回 key 是 `Class::id`；core/delete 强制 comment。
+- **数据模型定制铁律**：只走 `docker/datamodel-prod/production.delta.xml`+`docker/tools/apply-datamodel.sh`。①注释放文件尾（头注释让取根取到注释、`LoadDelta` 直接 return，编译照打 installed! 但模型没变，极隐蔽）；②根加 `load="strict"`；③新类 define 必须带 `_created_in`；④编译输出不要 grep 过滤；⑤"改 delta→编译→REST 回读"三步验完；⑥`AttributeEnum.<value>` 必须带 `<code>` 子节点；⑦给已有类改 presentation 必须带 `_delta` 标记（祖先 `_delta="merge"` + 新项 `_delta="define"`），漏了 strict 模式直接报错（显式报错，不是静默丢字段）；⑧枚举取值字典 key 是 `Class:<类>/Attribute:<属性>/Value:<取值>`，写成 `ENUM:...` 编译不报错但界面照旧生码（静默失效）。新类还需 `<methods/>`（缺了报 Missing unique tag、delta 整体不加载）；FunctionalCI 子类 org_id 必填；core/create 返回 key 是 `Class::id`；core/delete 强制 comment。
 - 已建类：`DBCluster`(listener_ip/cluster_type/dbservers_list，继承 FunctionalCI 无 status) + `DBServer.dbcluster_id/dbcluster_name/db_topology/db_listener_ip`。
 - REST：POST json_data；外键友好名 `_id_friendlyname`；不存在字段静默忽略；OQL 无 LIMIT；`SELECT DatacenterDevice` 含子类 Server 要 `WHERE finalclass != 'Server'`。**铁坑**：OQL 不支持 `IS NULL`；`status!='x'` 连 NULL 一起排除；IP 键是 `managementip`（写 `managementip_name` 静默忽略）；接口 `name` 在 `networkinterface` 表不在 `functionalci`；空外键 REST 返回整数 `0` 不是 `""`。
 - itop-sync 改码三处同步：`/root/kk/iTop/docker/cmdb-sync`(构建源)、`/opt/itop/cmdb-sync`(部署+mount)、本地 projects/iTop；镜像内置 vc_sn_map.json 且保留 bind mount。行级错误看 `priv_sync_replica.status_last_error`；字段分表(name 在 functionalci、status 在叶表)。
