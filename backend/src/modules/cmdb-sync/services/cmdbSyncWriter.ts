@@ -607,8 +607,9 @@ export function syncDeviceSlot(
   // 台账未登记 U 位（2026-12-02）：iTop 有 rack_id 但 U 为空/0 时**不造位置**。
   // 以前这里会挑一个空闲 U 位并写「台账 Ux 区间冲突，自动占位」—— 消费端
   // 替治理层做了决定，结果是伪设备反复压占真实设备的 U。现在直接回收槽位。
-  const descUPre = structStart ?? parseUPosition(description);
-  if (descUPre === null || Number(descUPre) <= 0) {
+  // 只看结构化字段：description 里的「位置:Uxx」是历史导入残留，
+  // 一旦回退去读它，清理过的伪设备又会带着旧 U 回来（2026-12-02 实测踩过）。
+  if (structStart === null || Number(structStart) <= 0) {
     if (existing) {
       db.prepare('DELETE FROM dc_rack_slots WHERE id = ?').run(existing.id);
       return { action: 'update', message: '台账未登记 U 位，已回收槽位（不占位）' };
@@ -618,8 +619,8 @@ export function syncDeviceSlot(
 
   // ── 已有槽位：台账 U 对齐 / 高度校准 / 换柜 ──
   if (existing) {
-    // 台账 U 位：结构化字段（稳定）> description 正则（会被 Synchro 覆盖）
-    const descU = structStart ?? parseUPosition(description);
+    // 台账 U 位只认结构化字段（description 会被 Synchro 覆盖，且会带出旧值）
+    const descU = structStart;
 
     if (existing.rack_id === rackId) {
       // 1) 台账起始 U 对齐（iTop 是唯一事实源）：目标区间空闲且在柜内才移动，被占则保持原位
@@ -686,7 +687,7 @@ export function syncDeviceSlot(
   }
 
   // ── 新挂柜：台账起始 U + 类型高度，区间冲突顺延 ──
-  const descU = structStart ?? parseUPosition(description);
+  const descU = structStart;
   let startU: number | null = null;
   let note = '';
   if (descU !== null && descU + needU - 1 <= rackTotalU(rackId) && !isSpanOccupied(rackId, descU, descU + needU - 1)) {
