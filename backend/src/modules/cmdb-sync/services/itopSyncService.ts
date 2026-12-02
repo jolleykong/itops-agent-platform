@@ -205,6 +205,35 @@ async function syncCIs<TFields>(
 
   const idMap = cmdbSyncStateRepo.getIdMap(ciType);
 
+  // ── 坏映射自愈（2026-12-02）──
+  // 历史上"同 IP 已存在 → 关联到已有设备"的旧逻辑，会让两个 iTop 对象指向
+  // 同一个平台记录。之后每轮同步两个对象轮流 UPDATE 那一行：名字来回翻，
+  // 其中一台永远不出现（实测 5 组：1281↔4176 CORE SWITCH 就在里面，
+  // 导致 U35 在机柜里一直是空的）。
+  // 这里把"一个平台 id 被多个 iTop 对象指向"的映射全部作废，让它们各自重建，
+  // 与 iTop 的 CI 数保持一致。
+  {
+    const rev = new Map<string, string[]>();
+    for (const [itopId, pid] of Object.entries(idMap)) {
+      if (!pid) continue;
+      const list = rev.get(pid);
+      if (list) list.push(itopId);
+      else rev.set(pid, [itopId]);
+    }
+    let dropped = 0;
+    for (const ids of rev.values()) {
+      if (ids.length <= 1) continue;
+      for (const itopId of ids) {
+        idMap[itopId] = '';
+        dropped++;
+      }
+      logger.warn(
+        `[CMDB-Sync] 检测到 ${ids.length} 个 iTop 对象指向同一平台记录（${ids.join(',')}），已作废映射交给各自重建`
+      );
+    }
+    if (dropped) logger.warn(`[CMDB-Sync] 共作废 ${dropped} 条坏映射（ciType=${ciType}）`);
+  }
+
   // 错误归集：只写「N errors」在界面上等于没写，必须带出真实原因与样例对象。
   // key = 归一化后的错误文本，value = { 次数, 首个 itopId 样例 }
   const errorGroups = new Map<string, { count: number; sampleId?: string }>();
