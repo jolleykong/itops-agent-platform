@@ -126,6 +126,7 @@ import v063FixDcFkDangling from './v063_fix_dc_fk_dangling';
 import v064AlertsResolvedColumns from './v064_alerts_resolved_columns';
 // === 企业层级 v065 ===
 import v065DcOrgs from './v065_dc_orgs';
+import v066NetworkIpAllowShared from './v066_network_ip_allow_shared';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -390,6 +391,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v064AlertsResolvedColumns,
   // v065: 企业级 dc_orgs + dc_rooms.org_id（CMDB 看板「企业→机房→机柜」层级）
   v065DcOrgs,
+  // v066: 去掉 network_devices.ip_address 唯一约束（交换机堆叠共用一个管理 IP）
+  v066NetworkIpAllowShared,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {

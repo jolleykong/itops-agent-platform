@@ -19,6 +19,7 @@
 import db from '../../../models/database';
 import { roomsRepo, racksRepo, pdusRepo, cmdbSyncStateRepo } from '../../../repositories';
 import type { DcRackCreateInput } from '../../../repositories/dcRepository/types';
+import { logger } from '../../../utils/logger';
 
 // ============================================================
 // Location → dc_rooms
@@ -397,24 +398,45 @@ export function upsertDatacenterDevice(
     };
   }
 
-  // IP 唯一性检查（仅 network_devices 需要）
-  const ipOwner = db.prepare('SELECT id FROM network_devices WHERE ip_address = ?').get(ip) as
-    | { id: string }
+  // 同 IP 处理（2026-12-02 改）：**不再"关联到已有设备"**。
+  //
+  // 旧逻辑遇到同 IP 就返回对方的 id —— 对交换机堆叠（两台硬件一个管理地址）
+  // 是灾难：第二台永远进不了表，而且返回别人的 id 会让机柜槽位写到那台设备身上。
+  // 实测：iTop 的 NET-10.0.20.1-CORE SWITCH（U35，production）因为 10.0.20.1
+  // 被旧记录占着，U35 在 aiops 一直是空的。
+  //
+  // 现在：同 IP + 同名 → 复用；同 IP + 不同名 → 正常新建（迁移 v066 已去掉唯一约束）。
+  const ipOwner = db.prepare('SELECT id, name FROM network_devices WHERE ip_address = ?').get(ip) as
+    | { id: string; name: string }
     | undefined;
   if (ipOwner) {
-    return {
-      id: ipOwner.id,
-      action: 'skip',
-      table: 'network_devices',
-      message: `IP ${ip} 已存在，关联到已有设备`,
-    };
+    if ((ipOwner.name || '').trim() === (fields.name || '').trim()) {
+      return {
+        id: ipOwner.id,
+        action: 'skip',
+        table: 'network_devices',
+        message: `IP ${ip} 已由同名设备占用，复用`,
+      };
+    }
+    logger.warn(
+      `[CMDB-Sync] IP ${ip} 已被「${ipOwner.name}」占用，按共享地址处理（堆叠/双机）：${fields.name}`
+    );
   }
 
   const newId = crypto.randomUUID();
-  db.prepare(`
-    INSERT INTO network_devices (id, name, ip_address, vendor, model, device_type, status, snmp_enabled, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'online', 1, datetime('now','localtime'), datetime('now','localtime'))
-  `).run(newId, fields.name, ip, fields.brand_name || 'unknown', fields.model_name ?? '', deviceType);
+  try {
+    db.prepare(`
+      INSERT INTO network_devices (id, name, ip_address, vendor, model, device_type, status, snmp_enabled, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'online', 1, datetime('now','localtime'), datetime('now','localtime'))
+    `).run(newId, fields.name, ip, fields.brand_name || 'unknown', fields.model_name ?? '', deviceType);
+  } catch (e) {
+    return {
+      id: '',
+      action: 'skip',
+      table: 'network_devices',
+      message: `${fields.name} 写入失败（IP ${ip}）：${e instanceof Error ? e.message : String(e)}`,
+    };
+  }
   return { id: newId, action: 'create', table: 'network_devices' };
 }
 
