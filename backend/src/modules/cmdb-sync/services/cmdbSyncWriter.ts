@@ -685,7 +685,12 @@ export function syncDeviceSlot(
     const free = findFreeStartU(rackId, needU);
     if (free === null) return { action: 'skip', message: '机柜无空闲 U 位，跳过挂柜' };
     startU = free;
-    note = descU !== null ? `台账 U${descU} 区间冲突，自动占位` : '自动占位';
+    // 2026-12-02：不允许消费端"发明位置"而不留痕。
+    // 有台账但被占 → 冲突占位；完全没台账 → 明确标"未登记"，前端会打标，
+    // 引导去 cipipe 补台账（cipipe 是 U 位的治理源头，iTop 只是存储）。
+    note = descU !== null
+      ? `台账 U${descU} 区间冲突（待人工确认）`
+      : '未登记 U 位（待补 cipipe 台账）';
   }
   const endU = startU + needU - 1;
   db.prepare(

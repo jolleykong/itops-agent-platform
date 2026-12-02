@@ -59,6 +59,18 @@ export default function SlotsPanel({ rack, slots, onSelectSlot, onAddDevice }: P
             <Tag className="text-[10px] leading-none m-0" color="blue">
               {typeLabelMap[slot.device_type as string] || slot.device_type}
             </Tag>
+            {/* 未登记 U 位（2026-12-02）：平台不再偷偷"自动占位"当正常位置，
+                而是明确标出来 —— U 位由 cipipe 台账治理，这里只是渲染结果。 */}
+            {(slot as { notes?: string }).notes?.includes('未登记') && (
+              <Tag className="text-[10px] leading-none m-0" color="orange">
+                未登记 U 位
+              </Tag>
+            )}
+            {(slot as { notes?: string }).notes?.includes('区间冲突') && (
+              <Tag className="text-[10px] leading-none m-0" color="red">
+                U 位冲突
+              </Tag>
+            )}
             {slot.ip_address && (
               <span className="text-[10px] text-text-tertiary ml-1">{slot.ip_address}</span>
             )}
