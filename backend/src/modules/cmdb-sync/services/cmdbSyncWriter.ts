@@ -604,6 +604,18 @@ export function syncDeviceSlot(
   // 后进的那台被挤到「自动占位」—— 位置看着有，其实全错位。
   const needU = structSpan > 0 ? structSpan : deviceHeightU(deviceType);
 
+  // 台账未登记 U 位（2026-12-02）：iTop 有 rack_id 但 U 为空/0 时**不造位置**。
+  // 以前这里会挑一个空闲 U 位并写「台账 Ux 区间冲突，自动占位」—— 消费端
+  // 替治理层做了决定，结果是伪设备反复压占真实设备的 U。现在直接回收槽位。
+  const descUPre = structStart ?? parseUPosition(description);
+  if (descUPre === null || Number(descUPre) <= 0) {
+    if (existing) {
+      db.prepare('DELETE FROM dc_rack_slots WHERE id = ?').run(existing.id);
+      return { action: 'update', message: '台账未登记 U 位，已回收槽位（不占位）' };
+    }
+    return { action: 'skip', message: '台账未登记 U 位，不占位' };
+  }
+
   // ── 已有槽位：台账 U 对齐 / 高度校准 / 换柜 ──
   if (existing) {
     // 台账 U 位：结构化字段（稳定）> description 正则（会被 Synchro 覆盖）
