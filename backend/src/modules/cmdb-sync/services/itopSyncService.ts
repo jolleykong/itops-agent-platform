@@ -28,6 +28,9 @@ import {
   syncDeviceSlot,
   findRoomIdByName,
   retirePlatformCI,
+  queueSlotIntent,
+  resetSlotQueue,
+  reconcileQueuedSlots,
 } from './cmdbSyncWriter';
 
 // ============================================================
@@ -128,12 +131,20 @@ async function syncAll(): Promise<SyncResult> {
 
   syncInProgress = true;
   logger.info(`🔄 [CMDB-Sync] 开始同步 batch=${batchId}`);
+  resetSlotQueue();
 
   try {
     await syncCIs(locationStrategy, batchId, summary);
     await syncCIs(rackStrategy, batchId, summary);
     await syncCIs(serverStrategy, batchId, summary);
     await syncCIs(datacenterDeviceStrategy, batchId, summary);
+
+    // 机柜重排（2026-12-03）：逐台同步在"对调/换位"时会互相挡住，
+    // 全部收完后按机柜先腾后落，iTop 的排布才能真正落到 dc_rack_slots。
+    const rep = reconcileQueuedSlots();
+    if (rep.released || rep.placed || rep.skipped) {
+      logger.info(`📐 [CMDB-Sync] 机柜重排：${rep.racks} 柜 腾空=${rep.released} 落位=${rep.placed} 跳过=${rep.skipped}`);
+    }
 
     const durationMs = Date.now() - startTime;
     const totalErrors = Object.values(summary).reduce((sum, s) => sum + s.errors, 0);
@@ -404,6 +415,11 @@ const serverStrategy: SyncStrategy<ITopServer> = {
     // description 携带台账「位置:Uxx」标注 → 台账起始 U 命中（缺失则自动占位）
     const slot = syncDeviceSlot(res.id, 'server', fields.rack_id, fields.description,
       fields.rack_u_start, fields.rack_u_end);
+    const sU = Number(fields.rack_u_start), eU = Number(fields.rack_u_end || fields.rack_u_start);
+    if (res.id && fields.rack_id && Number.isFinite(sU) && sU > 0) {
+      queueSlotIntent({ itopRackId: String(fields.rack_id), deviceId: res.id,
+        deviceType: 'server', startU: sU, endU: Number.isFinite(eU) && eU >= sU ? eU : sU });
+    }
     return {
       platformId: res.id,
       action: res.action,
@@ -431,6 +447,11 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
       res.table === 'dc_pdus' ? (finalClass.includes('ups') ? 'ups' : 'pdu')
       : res.table === 'network_devices' ? (finalClass.includes('storage') ? 'storage' : 'network_device')
       : (/-SW\d+$/i.test(String(fields.name ?? '')) ? 'stack_member' : 'other');
+    const dU = Number(fields.rack_u_start), dE = Number(fields.rack_u_end || fields.rack_u_start);
+    if (res.id && fields.rack_id && Number.isFinite(dU) && dU > 0) {
+      queueSlotIntent({ itopRackId: String(fields.rack_id), deviceId: res.id,
+        deviceType: slotType, startU: dU, endU: Number.isFinite(dE) && dE >= dU ? dE : dU });
+    }
     let slot;
     if (res.id) {
       slot = syncDeviceSlot(res.id, slotType, fields.rack_id, fields.description,

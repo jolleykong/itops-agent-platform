@@ -781,3 +781,89 @@ export function syncDeviceSlot(
     message: needU > 1 ? `挂柜 U${startU}-${endU}（${note}）` : `挂柜 U${startU}（${note}）`,
   };
 }
+
+// ============================================================
+// 机柜重排：先腾后落（2026-12-03）
+// ============================================================
+// 同步是**逐台**处理的，机柜里一旦发生"换位/对调"（A→U22、B→U4），
+// 每台的目标 U 都被对方占着，`syncDeviceSlot` 只能"保持原位"——
+// 于是 iTop 已经是新排布，aiops 看板却永远停在旧排布（实测 LGY-1-16：
+// 4 台卡在旧 U，16/19/22 三个区间在平台侧直接空着）。
+//
+// 修法：同步过程中把"目标位置"收集起来，全部处理完后按机柜做一次两阶段：
+//   ① 释放：目标位置与当前不一致的槽位先删掉（腾空）；
+//   ② 落位：按目标区间重新插入。
+// 只处理**本轮有目标位置**的设备，其他槽位（人工占位、未登记 U）一概不碰。
+
+export interface SlotIntent {
+  /** iTop Rack 的原始 id（数字），内部再换平台 id */
+  itopRackId: string;
+  deviceId: string;
+  deviceType: 'server' | 'network_device' | 'storage' | 'stack_member' | 'shadow' | 'pdu' | 'ups' | 'other';
+  startU: number;
+  endU: number;
+  note?: string;
+}
+
+const slotQueue = new Map<string, SlotIntent>();
+
+export function resetSlotQueue(): void {
+  slotQueue.clear();
+}
+
+/** 登记一条"这台设备最终应该在哪"。没有结构化 U/没有机柜的不要登记。 */
+export function queueSlotIntent(intent: SlotIntent): void {
+  slotQueue.set(`${intent.itopRackId}|${intent.deviceId}`, intent);
+}
+
+export function reconcileQueuedSlots(): { racks: number; released: number; placed: number; skipped: number } {
+  const byRack = new Map<string, SlotIntent[]>();
+  for (const it of slotQueue.values()) {
+    const rackId = findRackPlatformId(it.itopRackId);
+    if (!rackId) continue;
+    const list = byRack.get(rackId);
+    if (list) list.push(it);
+    else byRack.set(rackId, [it]);
+  }
+  let released = 0;
+  let placed = 0;
+  let skipped = 0;
+  for (const [rackId, intents] of byRack) {
+    const tx = db.transaction(() => {
+      const rows = db
+        .prepare('SELECT id, device_id, start_u, end_u FROM dc_rack_slots WHERE rack_id = ?')
+        .all(rackId) as { id: string; device_id: string; start_u: number; end_u: number }[];
+      const byDev = new Map(rows.map((r) => [r.device_id, r]));
+
+      // ① 释放：目标与现状不一致的先删（否则对调双方互相挡着，谁也动不了）
+      for (const it of intents) {
+        const cur = byDev.get(it.deviceId);
+        if (cur && (Number(cur.start_u) !== it.startU || Number(cur.end_u) !== it.endU)) {
+          db.prepare('DELETE FROM dc_rack_slots WHERE id = ?').run(cur.id);
+          byDev.delete(it.deviceId);
+          released++;
+        }
+      }
+
+      // ② 落位
+      for (const it of intents) {
+        if (byDev.has(it.deviceId)) continue;
+        if (isSpanOccupied(rackId, it.startU, it.endU)) {
+          // 被"不归本轮管"的槽位占着（人工占位/无台账设备）→ 不硬塞
+          skipped++;
+          continue;
+        }
+        db.prepare(
+          `INSERT INTO dc_rack_slots (id, rack_id, device_id, device_type, start_u, end_u, position_face, notes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'front', ?, datetime('now','localtime'), datetime('now','localtime'))`,
+        ).run(
+          crypto.randomUUID(), rackId, it.deviceId, it.deviceType, it.startU, it.endU,
+          it.note ?? '按 iTop 结构化 U 位重排',
+        );
+        placed++;
+      }
+    });
+    tx();
+  }
+  return { racks: byRack.size, released, placed, skipped };
+}
