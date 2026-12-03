@@ -3,6 +3,7 @@
 export const deviceTypeColors: Record<string, string> = {
   server: 'blue',
   network_device: 'purple',
+  storage: 'green',
   vm_host: 'cyan',
   pdu: 'orange',
   ups: 'gold',
@@ -19,6 +20,7 @@ export const actionColors: Record<string, string> = {
 export const typeLabelMap: Record<string, string> = {
   server: '服务器',
   network_device: '网络设备',
+  storage: '存储设备',
   vm_host: '虚拟机',
   pdu: 'PDU',
   ups: 'UPS',

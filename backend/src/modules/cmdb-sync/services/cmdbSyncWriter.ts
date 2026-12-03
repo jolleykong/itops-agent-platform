@@ -348,7 +348,11 @@ export function upsertDatacenterDevice(
   const ip = fields.managementip || (/^\d{1,3}(\.\d{1,3}){3}$/.test(fields.name.trim()) ? fields.name.trim() : '');
   const finalClass = (fields.finalclass ?? '').toLowerCase();
   const isPDU = finalClass.includes('pdu') || finalClass.includes('ups');
-  const deviceType = mapNetworkDeviceType(fields.networkdevicetype_id_friendlyname, fields.finalclass);
+  let deviceType = mapNetworkDeviceType(fields.networkdevicetype_id_friendlyname, fields.finalclass);
+  // 存储不是网络设备（2026-12-03）：落库类型决定槽位类型与后续 CI 解析路径。
+  // 之前一律 network_device → 机房看板把它标成"网络设备"，
+  // CMDB 看板按 NetworkDevice 去 iTop 查又查不到（真实类是 StorageSystem）。
+  if (finalClass.includes('storage')) deviceType = 'storage';
 
   if (isPDU) {
     const pduType = finalClass.includes('ups') ? 'ups' : 'pdu';

@@ -616,7 +616,19 @@ export async function getCiChain(params: {
     return localFallback(name);
   }
 
-  const self = await getSelf(className, name);
+  let self = await getSelf(className, name);
+  if (!self && (className === 'NetworkDevice' || className === 'Server')) {
+    // 2026-12-03：平台把 StorageSystem 等数据中心设备也塞进 network_devices，
+    // 槽位类型标成 network_device。按 NetworkDevice 去 iTop 查必然落空，
+    // 于是整格解析失败、看板上那格显示为空（实测静态声明的 NCS4250 就是这样）。
+    // 这里按名字在 DatacenterDevice 里反查真实类再查一次。
+    const concrete = await resolveConcreteDeviceClass(name);
+    if (concrete && concrete !== className) {
+      logger.warn(`[ci-chain] ${className} 未命中，按名称反查为 ${concrete}: ${name}`);
+      className = concrete;
+      self = await getSelf(className, name);
+    }
+  }
   if (!self) {
     return {
       self: null,

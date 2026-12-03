@@ -98,7 +98,7 @@ export const slotsRepo = {
         pdu.type as pdu_type, pdu.power_capacity_w, pdu.current_load_w
       FROM dc_rack_slots s
       LEFT JOIN servers ser ON s.device_type='server' AND s.device_id = ser.id
-      LEFT JOIN network_devices nd ON s.device_type='network_device' AND s.device_id = nd.id
+      LEFT JOIN network_devices nd ON s.device_type IN ('network_device','storage') AND s.device_id = nd.id
       LEFT JOIN virtual_machines vm ON s.device_type='vm_host' AND s.device_id = vm.id
       LEFT JOIN dc_pdus pdu ON (s.device_type='pdu' OR s.device_type='ups') AND s.device_id = pdu.id
       ORDER BY s.rack_id, s.start_u
@@ -129,7 +129,7 @@ export const slotsRepo = {
         pdu.type as pdu_type, pdu.power_capacity_w, pdu.current_load_w
       FROM dc_rack_slots s
       LEFT JOIN servers ser ON s.device_type='server' AND s.device_id = ser.id
-      LEFT JOIN network_devices nd ON s.device_type='network_device' AND s.device_id = nd.id
+      LEFT JOIN network_devices nd ON s.device_type IN ('network_device','storage') AND s.device_id = nd.id
       LEFT JOIN virtual_machines vm ON s.device_type='vm_host' AND s.device_id = vm.id
       LEFT JOIN dc_pdus pdu ON (s.device_type='pdu' OR s.device_type='ups') AND s.device_id = pdu.id
       WHERE s.rack_id = ?
