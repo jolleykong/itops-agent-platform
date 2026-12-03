@@ -831,8 +831,8 @@ export function reconcileQueuedSlots(): { racks: number; released: number; place
   for (const [rackId, intents] of byRack) {
     const tx = db.transaction(() => {
       const rows = db
-        .prepare('SELECT id, device_id, start_u, end_u FROM dc_rack_slots WHERE rack_id = ?')
-        .all(rackId) as { id: string; device_id: string; start_u: number; end_u: number }[];
+        .prepare('SELECT id, device_id, start_u, end_u, notes FROM dc_rack_slots WHERE rack_id = ?')
+        .all(rackId) as { id: string; device_id: string; start_u: number; end_u: number; notes?: string }[];
       const byDev = new Map(rows.map((r) => [r.device_id, r]));
 
       // ① 释放：目标与现状不一致的先删（否则对调双方互相挡着，谁也动不了）
@@ -847,7 +847,18 @@ export function reconcileQueuedSlots(): { racks: number; released: number; place
 
       // ② 落位
       for (const it of intents) {
-        if (byDev.has(it.deviceId)) continue;
+        const kept = byDev.get(it.deviceId);
+        if (kept) {
+          // 位置已正确，但 notes 还留着旧的「台账 Uxx / 区间冲突」——那是上一轮
+          // 对齐失败时写的，位置改了它不会自动更新，前端会误显示"待人工确认"。
+          // 这里只在明显过期时归一化，人工备注（declared/静态设备）不动。
+          const note = String((kept as { notes?: string }).notes ?? '');
+          if (note && (note.includes('台账 U') || note.includes('待人工确认'))) {
+            db.prepare("UPDATE dc_rack_slots SET notes = ?, updated_at = datetime('now','localtime') WHERE id = ?")
+              .run('按 iTop 结构化 U 位重排', (kept as { id: string }).id);
+          }
+          continue;
+        }
         if (isSpanOccupied(rackId, it.startU, it.endU)) {
           // 被"不归本轮管"的槽位占着（人工占位/无台账设备）→ 不硬塞
           skipped++;
