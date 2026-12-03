@@ -585,11 +585,11 @@ export interface SlotSyncResult {
  *   - 高度口径：结构化 U 区间优先（iTop 事实源），缺省兜底 1U
  *
  * @param deviceId   平台设备 id（servers.id / network_devices.id / dc_pdus.id / 占位=设备名）
- * @param deviceType dc_rack_slots.device_type：'server' | 'network_device' | 'storage' | 'stack_member' | 'pdu' | 'ups' | 'other'
+ * @param deviceType dc_rack_slots.device_type：'server' | 'network_device' | 'storage' | 'stack_member' | 'shadow' | 'pdu' | 'ups' | 'other'
  */
 export function syncDeviceSlot(
   deviceId: string,
-  deviceType: 'server' | 'network_device' | 'storage' | 'stack_member' | 'pdu' | 'ups' | 'other',
+  deviceType: 'server' | 'network_device' | 'storage' | 'stack_member' | 'shadow' | 'pdu' | 'ups' | 'other',
   itopRackId: string | undefined,
   description?: string,
   /** 结构化起始 U（iTop rack_u_start，kkv-3.1.6）；优先于 description 正则 */

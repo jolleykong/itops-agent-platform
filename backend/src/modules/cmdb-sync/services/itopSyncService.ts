@@ -442,8 +442,12 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
       // 2026-12-03 修：这里以前硬编码 'other'，所以上面的 slotType 算得再对
       // 也到不了槽位（实测 4 台堆叠成员一直显示"其他"）。堆叠/VSS 成员的名字
       // 带 -SW1/-SW2 后缀，按后缀判成 stack_member，看板才有正确标签。
+      // shadow（2026-12-03 用户定则）：影子设备 = 静态设备的"无独立身份"版本，
+      // 名字是 <主设备名>#2/#3。它照样占 U，但没有管理地址、不建任何关系、
+      // 不参与监控对账 —— 堆叠/VSS 的第二台就靠它表达物理存在。
+      // 兼容早期的 -SWn 命名（LGY-1-15 第一版用过，已回退）。
       const phName = String(fields.name ?? '');
-      const phType: 'stack_member' | 'other' = /-SW\d+$/i.test(phName) ? 'stack_member' : 'other';
+      const phType: 'shadow' | 'other' = /(#\d+|-SW\d+)$/i.test(phName) ? 'shadow' : 'other';
       slot = syncDeviceSlot(phName, phType, fields.rack_id, fields.description,
         fields.rack_u_start, fields.rack_u_end);
     }

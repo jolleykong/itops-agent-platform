@@ -50,8 +50,8 @@ export interface CiChainNode {
   extra?: string;
 }
 
-/** 名字尾部的堆叠成员号：-SW1 / -SW2（大小写不敏感）。堆叠/VSS 的命名约定。 */
-const STACK_MEMBER_SUFFIX = /-SW\d+$/i;
+/** 影子设备的名字后缀：#2 / #3（堆叠/VSS 的第二台起）。 */
+const SHADOW_SUFFIX = /#\d+$/;
 
 export interface CiChain {
   self: {
@@ -602,13 +602,6 @@ export async function getCiChain(params: {
   }
   // 网络侧虚拟类（NetPort/Vlan/NetPeer/IpAddr）已随 cipipe 依赖一并移除：
   // 这些节点表达的是 ARP/CDP 运行态观测，不属于 CMDB 配置关系。
-  if (className === 'StackGroup') {
-    // 虚拟类：交换机堆叠/VSS 组（2026-12-03）。
-    // 为什么需要它：两台物理成员各占一个 U，但逻辑上是**一台**交换机。
-    // CMDB 看板如果在机柜下平铺两个成员，看不出它们是一组；
-    // 这里把成员折叠到组节点下，点组才展开成员（用户选定的 B 方案）。
-    return stackGroupChain(name);
-  }
   if (className === 'Rack') {
     // 机柜展开设备（2026-12-03）：以前这里直接 children: []，
     // CMDB 看板点开机柜永远看不到柜内设备，静态声明的设备更是无从发现。
@@ -1374,87 +1367,16 @@ async function rackChain(name: string): Promise<CiChain> {
   }).filter(x => x.node.name);
   items.sort((a, b) => (a.u || 999) - (b.u || 999));
 
-  // 堆叠成员折叠（2026-12-03 用户选 B）：
-  // 名字以 -SWn 结尾的 NetworkDevice 属于同一堆叠/VSS，机柜下只出一个组节点。
-  // 组名 = 去掉 -SWn 的名字；位置取成员的最小 U，展示成「U31、U33」。
-  const groups = new Map<string, { us: number[]; names: string[] }>();
-  const plain: { u: number; node: CiChainNode }[] = [];
+  // 影子设备（2026-12-03 用户定则）：名字是 <主设备名>#2 的对象不是独立资产，
+  // 只是主设备那台硬件的"另一半"。它照样占 U（看板上必须看得见 U33 被占），
+  // 所以这里**平铺**，只补 extra 标记让前端显示成「影子设备」。
+  // 早先试过折叠成 StackGroup 虚拟节点：多一层交互，且看不到 U 位被占。
   for (const x of items) {
-    const m = STACK_MEMBER_SUFFIX.exec(x.node.name);
-    if (!m) {
-      plain.push(x);
-      continue;
-    }
-    const gname = x.node.name.slice(0, m.index);
-    const g = groups.get(gname);
-    if (g) {
-      g.us.push(x.u);
-      g.names.push(x.node.name);
-    } else {
-      groups.set(gname, { us: [x.u], names: [x.node.name] });
-    }
+    if (SHADOW_SUFFIX.test(x.node.name)) x.node.extra = '影子设备';
   }
-  const merged = [...plain];
-  for (const [gname, g] of groups) {
-    const us = g.us.filter(u => u > 0).sort((a, b) => a - b);
-    merged.push({
-      u: us[0] || 999,
-      node: {
-        class: 'StackGroup',
-        name: gname,
-        relation: us.length ? us.map(u => `U${u}`).join('、') : '所在机柜',
-        extra: `堆叠 ${g.names.length} 成员`,
-      },
-    });
-  }
-  merged.sort((a, b) => (a.u || 999) - (b.u || 999));
-  return { self, parents, children: merged.map(x => x.node), source: 'itop' };
+  return { self, parents, children: items.map(x => x.node), source: 'itop' };
 }
 
-/**
- * 堆叠/VSS 组 → 成员（虚拟类 StackGroup）。
- *
- * 成员关系来自本地 dc_rack_slots（device_type='stack_member'），
- * 不依赖 iTop 侧新增字段——组名就是成员的公共前缀。
- * 点成员节点仍按 NetworkDevice 展开，能看到它自己那些物理链路
- * （CORE SWITCH 的 8 条上联已按交换机端口 Te1/x→SW1、Te2/x→SW2 分好）。
- */
-async function stackGroupChain(name: string): Promise<CiChain> {
-  // dc_rack_slots 没有 device_name 列：无 IP 的占位设备把**设备名存进 device_id**
-  // （2026-12-03 实测：写成 s.device_name 直接 Unknown column）。
-  // 类型同时接受 stack_member 与 other —— 同步还没跑到时也不至于打不开。
-  const rows = db
-    .prepare("SELECT s.device_id AS device_name, s.start_u, s.end_u, r.name AS rack_name "
-      + "FROM dc_rack_slots s LEFT JOIN dc_racks r ON r.id = s.rack_id "
-      + "WHERE s.device_type IN ('stack_member','other') AND s.device_id LIKE ? "
-      + "ORDER BY s.start_u")
-    .all(`${name}-SW%`) as
-    { device_name: string; start_u: number; end_u: number; rack_name: string | null }[];
-  const members = rows.filter(r => STACK_MEMBER_SUFFIX.test(r.device_name));
-  if (!members.length) {
-    return { self: null, parents: [], children: [], source: 'local',
-             degraded: `没有找到「${name}」的堆叠成员（槽位类型需为 stack_member）` };
-  }
-  const rackName = members[0].rack_name;
-  const us = members.map(r => Number(r.start_u) || 0).filter(u => u > 0);
-  const self: CiChainNode = {
-    class: 'StackGroup', name,
-    extra: `${members.length} 成员${us.length ? ' · ' + us.sort((a, b) => a - b).map(u => `U${u}`).join('、') : ''}`,
-  };
-  return {
-    self,
-    parents: rackName ? [{ class: 'Rack', name: rackName, relation: '所在机柜' }] : [],
-    children: members.map(r => ({
-      class: 'NetworkDevice',
-      name: r.device_name,
-      relation: r.start_u
-        ? `U${r.start_u}${r.end_u && r.end_u !== r.start_u ? `-${r.end_u}` : ''}`
-        : '堆叠成员',
-      extra: '堆叠成员',
-    })),
-    source: 'local',
-  };
-}
 
 function rackRoomChain(className: string, name: string): CiChain {
   const rack = db
