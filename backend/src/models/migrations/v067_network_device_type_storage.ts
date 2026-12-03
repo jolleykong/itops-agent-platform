@@ -21,10 +21,13 @@ import { logger } from '../../utils/logger';
  *
  * ## 做法
  *
- * MariaDB 10.2+ 支持 DROP CONSTRAINT / ADD CONSTRAINT，直接换宽枚举，
- * 保留 'storage' 语义（前端标签、槽位类型都依赖它）。
+ * v009 的 CHECK 是**列级内联约束**（MariaDB 里名字恰好也叫 `device_type`）。
+ * 实测 `ALTER TABLE ... DROP CONSTRAINT device_type` 对它**无效**——约束仍留在
+ * 列定义里（`device_type longtext ... CHECK (...)`），写入照样被拒。
+ * 所以必须先 `MODIFY COLUMN device_type LONGTEXT DEFAULT 'unknown'` 把列级
+ * CHECK 抹掉，再补一条含 'storage' 的表级约束。
  *
- * SQLite 的 CHECK 是内联约束、无法 ALTER，这里降级跳过；
+ * SQLite 的 CHECK 同样无法 ALTER，这里降级跳过；
  * 写入侧已加"枚举不合法 → 回落 'unknown'"的兜底，开发库不会因此中断同步。
  */
 const DEVICE_TYPES = [
@@ -74,6 +77,13 @@ const v067NetworkDeviceTypeStorage: Migration = {
       }
     }
 
+    // 关键：抹掉**列级**内联 CHECK（DROP CONSTRAINT 对它无效，实测 2026-12-03）
+    try {
+      db.exec("ALTER TABLE network_devices MODIFY COLUMN device_type LONGTEXT DEFAULT 'unknown'");
+    } catch (e) {
+      logger.warn(`重建 device_type 列定义失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+
     const list = DEVICE_TYPES.map((t) => `'${t}'`).join(',');
     try {
       db.exec(
@@ -83,6 +93,21 @@ const v067NetworkDeviceTypeStorage: Migration = {
       logger.info("✅ v067 完成：network_devices.device_type 允许 'storage'");
     } catch (e) {
       logger.warn(`添加宽枚举约束失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+
+    // 复核：任何残留的窄枚举都会让 StorageSystem 继续失败，必须明确报出来
+    const after = db
+      .prepare(
+        `SELECT CONSTRAINT_NAME AS name, CHECK_CLAUSE AS clause
+           FROM information_schema.CHECK_CONSTRAINTS
+          WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'network_devices'`,
+      )
+      .all() as Array<{ name: string; clause: string }>;
+    const narrow = after.filter(
+      (c) => String(c.clause || '').toLowerCase().includes('device_type') && !String(c.clause).includes("'storage'"),
+    );
+    if (narrow.length) {
+      logger.warn(`⚠️ 仍有窄枚举约束残留：${narrow.map((c) => c.name).join(', ')}（storage 设备将回落 unknown）`);
     }
   },
 
