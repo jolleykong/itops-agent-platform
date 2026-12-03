@@ -435,7 +435,11 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
     if (res.id) {
       slot = syncDeviceSlot(res.id, slotType, fields.rack_id, fields.description,
         fields.rack_u_start, fields.rack_u_end);
-    } else if (fields.rack_id) {
+    } else {
+      // 无 IP（名字占位）——**即使 iTop 侧没有机柜关联也要进来一次**（2026-12-03）：
+      // syncDeviceSlot 的"rack 未关联 → 回收槽位"分支只有被调用才会执行。
+      // 以前写成 `else if (fields.rack_id)`，于是对象被解除挂柜后，
+      // 平台侧的历史槽位永远留在原 U 上（实测 4 条堆叠成员槽位清不掉）。
       // 无 IP 设备（Unity 存储、命名交换机、堆叠成员）无法进 network_devices，
       // 用设备名做占位挂柜。
       //
