@@ -599,7 +599,12 @@ export async function getCiChain(params: {
   }
   // 网络侧虚拟类（NetPort/Vlan/NetPeer/IpAddr）已随 cipipe 依赖一并移除：
   // 这些节点表达的是 ARP/CDP 运行态观测，不属于 CMDB 配置关系。
-  if (className === 'Rack' || className === 'Room') {
+  if (className === 'Rack') {
+    // 机柜展开设备（2026-12-03）：以前这里直接 children: []，
+    // CMDB 看板点开机柜永远看不到柜内设备，静态声明的设备更是无从发现。
+    return rackChain(name);
+  }
+  if (className === 'Room') {
     return rackRoomChain(className, name);
   }
   // other 占位设备：按名称在 DatacenterDevice（排除 Server 子类）反查实际 finalclass，再按具体类查链
@@ -1307,6 +1312,49 @@ async function osHostChain(osName: string): Promise<CiChain> {
     source: 'local',
     degraded: parents.length === 0 ? '本地未找到匹配的硬件服务器（BMC 命名约定未命中）' : undefined,
   };
+}
+
+/** 机柜 → 柜内设备（按 U 位升序）。数据来自 iTop：DatacenterDevice.rack_id。 */
+async function rackChain(name: string): Promise<CiChain> {
+  const rack = db
+    .prepare('SELECT r.id, r.name, r.total_u, rm.name AS room_name FROM dc_racks r '
+      + 'LEFT JOIN dc_rooms rm ON rm.id = r.room_id WHERE r.name = ?')
+    .get(name) as { id: string; name: string; total_u: number; room_name: string | null } | undefined;
+  if (!rack) {
+    return { self: null, parents: [], children: [], source: 'none', degraded: `平台机柜「${name}」不存在` };
+  }
+  const parents: CiChainNode[] = rack.room_name
+    ? [{ class: 'Room', name: rack.room_name, relation: '所在机房' }]
+    : [];
+  const self: CiChainNode = {
+    class: 'Rack', name: rack.name, extra: `${Number(rack.total_u) || 42}U`,
+  };
+
+  if (!itopClient.isConfigured()) {
+    return { self, parents, children: [], source: 'local', degraded: 'iTop 未配置，柜内设备无法展开' };
+  }
+  const rackId = Number(rack.id) || 0;
+  const rows = await listByOQL(
+    'DatacenterDevice',
+    `SELECT DatacenterDevice WHERE rack_id = ${rackId}`,
+    'name,finalclass,rack_u_start,rack_u_end,status',
+  );
+  const items = rows.map(r => {
+    const f = r.fields || {};
+    const u = fieldNum(f, 'rack_u_start');
+    const ue = fieldNum(f, 'rack_u_end');
+    return {
+      u,
+      node: {
+        class: String(f.finalclass || 'DatacenterDevice'),
+        name: String(f.name || ''),
+        relation: u > 0 ? `U${u}${ue && ue !== u ? `-${ue}` : ''}` : '所在机柜',
+        status: fieldStr(f, 'status') || undefined,
+      } as CiChainNode,
+    };
+  }).filter(x => x.node.name);
+  items.sort((a, b) => (a.u || 999) - (b.u || 999));
+  return { self, parents, children: items.map(x => x.node), source: 'itop' };
 }
 
 function rackRoomChain(className: string, name: string): CiChain {
