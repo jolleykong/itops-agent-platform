@@ -103,6 +103,8 @@ const CLASS_STYLE: Record<string, { fill: string; stroke: string; text: string }
   // 数据库集群：DBServer 的上层容器，同色系加深一档，一眼看出是「实例的组」
   DBCluster: { fill: '#F5D9A8', stroke: '#6B3E00', text: '#3A2200' },
   NetworkDevice: { fill: '#FBEAF0', stroke: '#993556', text: '#4B1528' },
+  // 堆叠/VSS 组：网络的逻辑容器，同色系加深一档（与 DBCluster 同一套语义）
+  StackGroup: { fill: '#F6D5E2', stroke: '#7A2342', text: '#3D0F20' },
   StorageSystem: { fill: '#FAECE7', stroke: '#993C1D', text: '#4A1B0C' },
   LogicalVolume: { fill: '#FAECE7', stroke: '#993C1D', text: '#4A1B0C' },
   Rack: { fill: '#F1EFE8', stroke: '#5F5E5A', text: '#2C2C2A' },
@@ -133,6 +135,7 @@ const CLASS_LABEL: Record<string, string> = {  Server: '物理服务器',
   DBServer: '数据库实例',
   DBCluster: '数据库集群',
   NetworkDevice: '网络设备',
+  StackGroup: '交换机堆叠',
   StorageSystem: '存储系统',
   LogicalVolume: '存储卷',
   Rack: '机柜',
