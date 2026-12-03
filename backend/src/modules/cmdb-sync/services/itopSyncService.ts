@@ -424,10 +424,13 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
     const res = upsertDatacenterDevice(existingId, fields);
     // 挂柜关系：U 位优先从 description 台账标注「位置：Uxx」解析
     const finalClass = (fields.finalclass ?? '').toLowerCase();
-    const slotType: 'pdu' | 'ups' | 'network_device' | 'other' =
+    // storage（2026-12-03）：存储不是网络设备，槽位类型独立，前端才有正确标签。
+    // stack_member：无 IP 的交换机堆叠/VSS 成员（名字以 -SW1/-SW2 结尾），
+    // 它们靠"设备名占位"挂柜，若一律标 other，看板会显示成"其他"。
+    const slotType: 'pdu' | 'ups' | 'network_device' | 'storage' | 'stack_member' | 'other' =
       res.table === 'dc_pdus' ? (finalClass.includes('ups') ? 'ups' : 'pdu')
-      : res.table === 'network_devices' ? 'network_device'
-      : 'other';
+      : res.table === 'network_devices' ? (finalClass.includes('storage') ? 'storage' : 'network_device')
+      : (/-SW\d+$/i.test(String(fields.name ?? '')) ? 'stack_member' : 'other');
     let slot;
     if (res.id) {
       slot = syncDeviceSlot(res.id, slotType, fields.rack_id, fields.description,

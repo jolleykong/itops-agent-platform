@@ -585,11 +585,11 @@ export interface SlotSyncResult {
  *   - 高度口径：结构化 U 区间优先（iTop 事实源），缺省兜底 1U
  *
  * @param deviceId   平台设备 id（servers.id / network_devices.id / dc_pdus.id / 占位=设备名）
- * @param deviceType dc_rack_slots.device_type：'server' | 'network_device' | 'pdu' | 'ups' | 'other'
+ * @param deviceType dc_rack_slots.device_type：'server' | 'network_device' | 'storage' | 'stack_member' | 'pdu' | 'ups' | 'other'
  */
 export function syncDeviceSlot(
   deviceId: string,
-  deviceType: 'server' | 'network_device' | 'pdu' | 'ups' | 'other',
+  deviceType: 'server' | 'network_device' | 'storage' | 'stack_member' | 'pdu' | 'ups' | 'other',
   itopRackId: string | undefined,
   description?: string,
   /** 结构化起始 U（iTop rack_u_start，kkv-3.1.6）；优先于 description 正则 */
@@ -597,13 +597,23 @@ export function syncDeviceSlot(
   /** 结构化结束 U（iTop rack_u_end）；台账常只给起始 U，此时为空 */
   structuredUEnd?: string | number | null,
 ): SlotSyncResult {
-  const existing = deviceId
+  // 同一 device_id 只应有一个槽位（2026-12-03）：
+  // 以前按 (device_id, device_type) 查，类型一变（如 network_device → storage、
+  // other → stack_member）就查不到旧行，于是**新建一条**，同一 U 位出现两条。
+  // 现在优先同类型，没有就取同 device_id 的任意一条并就地改类型。
+  let existing = deviceId
     ? (db
-        .prepare('SELECT id, rack_id, start_u, end_u FROM dc_rack_slots WHERE device_id = ? AND device_type = ? LIMIT 1')
+        .prepare('SELECT id, rack_id, start_u, end_u, device_type FROM dc_rack_slots '
+          + 'WHERE device_id = ? ORDER BY CASE WHEN device_type = ? THEN 0 ELSE 1 END, id LIMIT 1')
         .get(deviceId, deviceType) as
-        | { id: string; rack_id: string; start_u: number; end_u: number }
+        | { id: string; rack_id: string; start_u: number; end_u: number; device_type: string }
         | undefined)
     : undefined;
+  if (existing && existing.device_type !== deviceType) {
+    db.prepare("UPDATE dc_rack_slots SET device_type = ?, updated_at = datetime('now','localtime') WHERE id = ?")
+      .run(deviceType, existing.id);
+    existing.device_type = deviceType;
+  }
 
   // iTop 侧已无机柜关联（rack_id 清零/未同步）→ 摘除平台槽位（数据源是唯一事实）
   const rackId = findRackPlatformId(String(itopRackId ?? ''));
