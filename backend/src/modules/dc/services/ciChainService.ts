@@ -1420,10 +1420,13 @@ async function rackChain(name: string): Promise<CiChain> {
  * （CORE SWITCH 的 8 条上联已按交换机端口 Te1/x→SW1、Te2/x→SW2 分好）。
  */
 async function stackGroupChain(name: string): Promise<CiChain> {
+  // dc_rack_slots 没有 device_name 列：无 IP 的占位设备把**设备名存进 device_id**
+  // （2026-12-03 实测：写成 s.device_name 直接 Unknown column）。
+  // 类型同时接受 stack_member 与 other —— 同步还没跑到时也不至于打不开。
   const rows = db
-    .prepare("SELECT s.device_name, s.start_u, s.end_u, r.name AS rack_name "
+    .prepare("SELECT s.device_id AS device_name, s.start_u, s.end_u, r.name AS rack_name "
       + "FROM dc_rack_slots s LEFT JOIN dc_racks r ON r.id = s.rack_id "
-      + "WHERE s.device_type = 'stack_member' AND s.device_name LIKE ? "
+      + "WHERE s.device_type IN ('stack_member','other') AND s.device_id LIKE ? "
       + "ORDER BY s.start_u")
     .all(`${name}-SW%`) as
     { device_name: string; start_u: number; end_u: number; rack_name: string | null }[];
