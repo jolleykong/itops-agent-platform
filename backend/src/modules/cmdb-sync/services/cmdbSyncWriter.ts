@@ -321,6 +321,16 @@ function mapNetworkDeviceType(iTopTypeName?: string, finalClass?: string): strin
 }
 
 /**
+ * 判断异常是否为 device_type 的 CHECK 白名单拒绝。
+ * MariaDB: "CONSTRAINT `network_devices.device_type` failed" / MySQL: "Check constraint ... violated"
+ * SQLite:  "CHECK constraint failed: device_type"
+ */
+function isDeviceTypeRejected(e: unknown): boolean {
+  const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
+  return msg.includes('device_type') && (msg.includes('check') || msg.includes('constraint'));
+}
+
+/**
  * 根据 finalclass 分流：
  *   pdu / ups 类 → dc_pdus
  *   其他（switch / router / firewall 等）→ network_devices（要求唯一 IP）
@@ -381,15 +391,28 @@ export function upsertDatacenterDevice(
   // network_devices 分支
   // network_devices.ip_address 是 NOT NULL UNIQUE（见 v006_network_device_credentials），
   // 无 IP 的设备必须跳过；IP 冲突时关联到已有记录。
+  //
+  // 枚举兜底（2026-12-03）：device_type 有 CHECK 白名单，'storage' 这类新值在
+  // 老库（迁移 v067 未执行 / SQLite 开发库）上会被拒。以前 UPDATE 分支不捕异常，
+  // 一条坏行会把该对象的槽位同步一起中断（实测 12 台 StorageSystem 全部丢槽位），
+  // 所以这里退化成 'unknown' 再试一次，宁可少个标签也不能断链。
   if (existingId) {
-    db.prepare(`
+    const updateRow = (type: string) => db.prepare(`
       UPDATE network_devices SET name = ?,
         device_type = CASE WHEN ? != 'unknown' THEN ? ELSE device_type END,
         vendor = CASE WHEN ? != '' THEN ? ELSE vendor END,
         model = COALESCE(NULLIF(?, ''), model),
         updated_at = datetime('now','localtime')
       WHERE id = ?
-    `).run(fields.name, deviceType, deviceType, fields.brand_name ?? '', fields.brand_name ?? '', fields.model_name ?? '', existingId);
+    `).run(fields.name, type, type, fields.brand_name ?? '', fields.brand_name ?? '', fields.model_name ?? '', existingId);
+
+    try {
+      updateRow(deviceType);
+    } catch (e) {
+      if (deviceType === 'unknown' || !isDeviceTypeRejected(e)) throw e;
+      logger.warn(`[CMDB-Sync] ${fields.name} 的 device_type=${deviceType} 被库约束拒绝，回落 unknown`);
+      updateRow('unknown');
+    }
     return { id: existingId, action: 'update', table: 'network_devices' };
   }
 
@@ -428,11 +451,18 @@ export function upsertDatacenterDevice(
   }
 
   const newId = crypto.randomUUID();
-  try {
-    db.prepare(`
+  const insertRow = (type: string) => db.prepare(`
       INSERT INTO network_devices (id, name, ip_address, vendor, model, device_type, status, snmp_enabled, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'online', 1, datetime('now','localtime'), datetime('now','localtime'))
-    `).run(newId, fields.name, ip, fields.brand_name || 'unknown', fields.model_name ?? '', deviceType);
+    `).run(newId, fields.name, ip, fields.brand_name || 'unknown', fields.model_name ?? '', type);
+  try {
+    try {
+      insertRow(deviceType);
+    } catch (e) {
+      if (deviceType === 'unknown' || !isDeviceTypeRejected(e)) throw e;
+      logger.warn(`[CMDB-Sync] ${fields.name} 的 device_type=${deviceType} 被库约束拒绝，回落 unknown`);
+      insertRow('unknown');
+    }
   } catch (e) {
     return {
       id: '',

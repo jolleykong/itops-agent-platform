@@ -127,6 +127,8 @@ import v064AlertsResolvedColumns from './v064_alerts_resolved_columns';
 // === 企业层级 v065 ===
 import v065DcOrgs from './v065_dc_orgs';
 import v066NetworkIpAllowShared from './v066_network_ip_allow_shared';
+// === 存储设备类型白名单 v067 ===
+import v067NetworkDeviceTypeStorage from './v067_network_device_type_storage';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -393,6 +395,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v065DcOrgs,
   // v066: 去掉 network_devices.ip_address 唯一约束（交换机堆叠共用一个管理 IP）
   v066NetworkIpAllowShared,
+  // v067: network_devices.device_type 白名单补 'storage'（StorageSystem 一律写库失败）
+  v067NetworkDeviceTypeStorage,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {
