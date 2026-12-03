@@ -1333,7 +1333,16 @@ async function rackChain(name: string): Promise<CiChain> {
   if (!itopClient.isConfigured()) {
     return { self, parents, children: [], source: 'local', degraded: 'iTop 未配置，柜内设备无法展开' };
   }
-  const rackId = Number(rack.id) || 0;
+  // dc_racks.id 是平台 UUID，不是 iTop 数字 id（2026-12-03 踩过：
+  // 直接 Number(id) 会得到 0，OQL 变成 rack_id = 0 → 返回一堆无关设备）。
+  // 这里按机柜名回到 iTop 取 Rack 的数字 id。
+  let rackId = 0;
+  const rackCi = await getSelf('Rack', name);
+  if (rackCi) rackId = Number(rackCi.key) || 0;
+  if (!rackId) {
+    return { self, parents, children: [], source: 'itop',
+             degraded: `iTop 中未找到机柜「${name}」，无法展开柜内设备` };
+  }
   const rows = await listByOQL(
     'DatacenterDevice',
     `SELECT DatacenterDevice WHERE rack_id = ${rackId}`,
