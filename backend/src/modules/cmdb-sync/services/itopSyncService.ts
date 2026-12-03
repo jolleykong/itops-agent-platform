@@ -436,9 +436,15 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
       slot = syncDeviceSlot(res.id, slotType, fields.rack_id, fields.description,
         fields.rack_u_start, fields.rack_u_end);
     } else if (fields.rack_id) {
-      // 无 IP 设备（Unity 存储、命名交换机等）无法进 network_devices（要求唯一 IP），
-      // 用设备名做占位挂柜（device_type='other'），3D 机柜可见占用、显示设备名
-      slot = syncDeviceSlot(fields.name, 'other', fields.rack_id, fields.description,
+      // 无 IP 设备（Unity 存储、命名交换机、堆叠成员）无法进 network_devices，
+      // 用设备名做占位挂柜。
+      //
+      // 2026-12-03 修：这里以前硬编码 'other'，所以上面的 slotType 算得再对
+      // 也到不了槽位（实测 4 台堆叠成员一直显示"其他"）。堆叠/VSS 成员的名字
+      // 带 -SW1/-SW2 后缀，按后缀判成 stack_member，看板才有正确标签。
+      const phName = String(fields.name ?? '');
+      const phType: 'stack_member' | 'other' = /-SW\d+$/i.test(phName) ? 'stack_member' : 'other';
+      slot = syncDeviceSlot(phName, phType, fields.rack_id, fields.description,
         fields.rack_u_start, fields.rack_u_end);
     }
     return {
