@@ -828,41 +828,40 @@ export function reconcileQueuedSlots(): { racks: number; released: number; place
   let released = 0;
   let placed = 0;
   let skipped = 0;
+
   for (const [rackId, intents] of byRack) {
     const tx = db.transaction(() => {
       const rows = db
         .prepare('SELECT id, device_id, start_u, end_u, notes FROM dc_rack_slots WHERE rack_id = ?')
         .all(rackId) as { id: string; device_id: string; start_u: number; end_u: number; notes?: string }[];
       const byDev = new Map(rows.map((r) => [r.device_id, r]));
+      const intentDev = new Set(intents.map((i) => i.deviceId));
 
-      // ① 释放：目标与现状不一致的先删（否则对调双方互相挡着，谁也动不了）
-      for (const it of intents) {
+      // 需要挪动的目标：现状与目标不一致（或根本没有槽位）
+      const moving = intents.filter((it) => {
         const cur = byDev.get(it.deviceId);
-        if (cur && (Number(cur.start_u) !== it.startU || Number(cur.end_u) !== it.endU)) {
-          db.prepare('DELETE FROM dc_rack_slots WHERE id = ?').run(cur.id);
-          byDev.delete(it.deviceId);
-          released++;
-        }
-      }
+        return !cur || Number(cur.start_u) !== it.startU || Number(cur.end_u) !== it.endU;
+      });
+      const movingDev = new Set(moving.map((m) => m.deviceId));
 
-      // ② 落位
-      for (const it of intents) {
-        const kept = byDev.get(it.deviceId);
-        if (kept) {
-          // 位置已正确，但 notes 还留着旧的「台账 Uxx / 区间冲突」——那是上一轮
-          // 对齐失败时写的，位置改了它不会自动更新，前端会误显示"待人工确认"。
-          // 这里只在明显过期时归一化，人工备注（declared/静态设备）不动。
-          const note = String((kept as { notes?: string }).notes ?? '');
-          if (note && (note.includes('台账 U') || note.includes('待人工确认'))) {
-            db.prepare("UPDATE dc_rack_slots SET notes = ?, updated_at = datetime('now','localtime') WHERE id = ?")
-              .run('按 iTop 结构化 U 位重排', (kept as { id: string }).id);
-          }
-          continue;
-        }
-        if (isSpanOccupied(rackId, it.startU, it.endU)) {
-          // 被"不归本轮管"的槽位占着（人工占位/无台账设备）→ 不硬塞
+      // 障碍物 = 本轮**不挪动**的槽位（人工占位、无台账设备、位置已正确者）
+      const obstacles = rows
+        .filter((r) => !movingDev.has(r.device_id))
+        .map((r) => ({ startU: Number(r.start_u), endU: Number(r.end_u) }));
+      const taken = (st: number, en: number) =>
+        obstacles.some((o) => st <= o.endU && o.startU <= en);
+
+      for (const it of moving) {
+        // 先判断能不能落：落不下就**保持原样**，绝不能"先删了再放不回去"
+        // （早期实现是两趟：先全删再放 → 目标被占时槽位直接被删光，每轮同步反复腾空）
+        if (taken(it.startU, it.endU)) {
           skipped++;
           continue;
+        }
+        const cur = byDev.get(it.deviceId);
+        if (cur) {
+          db.prepare('DELETE FROM dc_rack_slots WHERE id = ?').run(cur.id);
+          released++;
         }
         db.prepare(
           `INSERT INTO dc_rack_slots (id, rack_id, device_id, device_type, start_u, end_u, position_face, notes, created_at, updated_at)
@@ -871,7 +870,19 @@ export function reconcileQueuedSlots(): { racks: number; released: number; place
           crypto.randomUUID(), rackId, it.deviceId, it.deviceType, it.startU, it.endU,
           it.note ?? '按 iTop 结构化 U 位重排',
         );
+        obstacles.push({ startU: it.startU, endU: it.endU });
         placed++;
+      }
+
+      // 位置已正确的行：清理过期备注（旧「台账 Uxx / 区间冲突」会误显示待确认）
+      for (const it of intents) {
+        if (movingDev.has(it.deviceId)) continue;
+        const cur = byDev.get(it.deviceId);
+        const note = String(cur?.notes ?? '');
+        if (cur && note && (note.includes('台账 U') || note.includes('待人工确认'))) {
+          db.prepare("UPDATE dc_rack_slots SET notes = ?, updated_at = datetime('now','localtime') WHERE id = ?")
+            .run('按 iTop 结构化 U 位重排', cur.id);
+        }
       }
     });
     tx();
