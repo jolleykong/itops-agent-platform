@@ -33,6 +33,14 @@ export interface SlotInfo {
   diskUsage: number | null;
 }
 
+/** iTop 挂着机柜但 U 位为空/0 的设备（不占位，但必须在看板上看得见） */
+export interface UnplacedDevice {
+  rack_id: string;
+  device_name: string;
+  device_type: string;
+  reason: string;
+}
+
 /** 概览统计 */
 export interface OverviewSummary {
   totalDevices: number;

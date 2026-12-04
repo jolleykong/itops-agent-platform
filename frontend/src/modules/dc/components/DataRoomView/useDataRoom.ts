@@ -3,7 +3,7 @@ import { logger } from '@/lib/logger';
 import api from '../../../../lib/api';
 import { useSocketIO } from '../../../../lib/useSocketIO';
 import type { DCStatusPayload } from '../../../../lib/useSocketIO';
-import type { Rack3D, SlotInfo, OverviewData, AlertItem } from './types';
+import type { Rack3D, SlotInfo, OverviewData, AlertItem, UnplacedDevice } from './types';
 
 interface RawSlotItem {
   rack_id: string;
@@ -68,6 +68,8 @@ interface UseDataRoomReturn {
   selectedRack: Rack3D | null;
   rackSlots: SlotInfo[];
   rackSlotsMap: Record<string, SlotInfo[]>;
+  /** 柜内"挂了机柜但 U 位为空"的设备（iTop 实况，不占位） */
+  rackUnplaced: UnplacedDevice[];
   slotDetailOpen: boolean;
   startTime: number;
   fetchRackSlots: (rackId: string) => Promise<void>;
@@ -85,6 +87,7 @@ export default function useDataRoom(): UseDataRoomReturn {
   const [selectedRack, setSelectedRack] = useState<Rack3D | null>(null);
   const [rackSlots, setRackSlots] = useState<SlotInfo[]>([]);
   const [rackSlotsMap, setRackSlotsMap] = useState<Record<string, SlotInfo[]>>({});
+  const [unplacedByRack, setUnplacedByRack] = useState<Record<string, UnplacedDevice[]>>({});
   const [slotDetailOpen, setSlotDetailOpen] = useState(false);
   const startTime = useRef(Date.now());
 
@@ -135,6 +138,15 @@ export default function useDataRoom(): UseDataRoomReturn {
         }
         setRackSlotsMap(slotsByRack);
 
+        // iTop 里挂着机柜但没有 U 的设备：按机柜收着，机柜面板要显式列出来
+        const rawUnplaced = ((slotsRes.data?.data?.unplaced ?? []) as UnplacedDevice[]);
+        const unByRack: Record<string, UnplacedDevice[]> = {};
+        for (const u of rawUnplaced) {
+          if (!unByRack[u.rack_id]) unByRack[u.rack_id] = [];
+          unByRack[u.rack_id].push(u);
+        }
+        setUnplacedByRack(unByRack);
+
         // 处理机柜列表
         const rawRacks = ((rackRes.data?.data ?? rackRes.data) || []) as RawRackItem[];
         if (rawRacks.length > 0) {
@@ -184,7 +196,12 @@ export default function useDataRoom(): UseDataRoomReturn {
     };
 
     load();
-    return () => { cancelled = true; };
+    // 轮询：位置由 cipipe → iTop 决定，人改完台账应能在看板上尽快看到，
+    // 所以不清一次拉到底就完（2026-12-04 用户要求"实时"）。
+    const timer = window.setInterval(() => {
+      if (!cancelled && document.visibilityState === 'visible') load();
+    }, 45_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
   }, []);
 
   /** 加载告警数据 */
@@ -248,6 +265,8 @@ export default function useDataRoom(): UseDataRoomReturn {
     }
   }, []);
 
+  const rackUnplaced = selectedRack ? (unplacedByRack[selectedRack.id] ?? []) : [];
+
   return {
     loading,
     racks,
@@ -258,6 +277,7 @@ export default function useDataRoom(): UseDataRoomReturn {
     selectedRack,
     rackSlots,
     rackSlotsMap,
+    rackUnplaced,
     slotDetailOpen,
     startTime: startTime.current,
     fetchRackSlots,

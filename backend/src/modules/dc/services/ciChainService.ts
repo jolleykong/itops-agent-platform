@@ -1360,7 +1360,9 @@ async function rackChain(name: string): Promise<CiChain> {
       node: {
         class: String(f.finalclass || 'DatacenterDevice'),
         name: String(f.name || ''),
-        relation: u > 0 ? `U${u}${ue && ue !== u ? `-${ue}` : ''}` : '所在机柜',
+        // U 位为空/0 时明确标出来 —— iTop 里"挂了机柜但没有 U"是一种真实状态
+        // （被台账裁决腾位后就是这样），不能含糊成"所在机柜"让人以为位置丢了。
+        relation: u > 0 ? `U${u}${ue && ue !== u ? `-${ue}` : ''}` : '未登记 U 位',
         status: fieldStr(f, 'status') || undefined,
       } as CiChainNode,
     };

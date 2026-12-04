@@ -87,6 +87,8 @@ function ciStatusDot(status?: string): string {
 interface Props {
   rack: Rack3D;
   slots: SlotInfo[];
+  /** iTop 里挂着机柜但 U 位为空/0 的设备（不占位，但必须列出来） */
+  unplaced?: Array<{ device_name: string; device_type: string; reason: string }>;
   onClose: () => void;
   scheme: DcScheme;
 }
@@ -159,7 +161,7 @@ interface CascadeLevel {
   node?: CiChainNode;
 }
 
-export default function RackFrontView({ rack, slots, onClose, scheme }: Props) {
+export default function RackFrontView({ rack, slots, unplaced = [], onClose, scheme }: Props) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<SlotInfo | null>(null);
   // CI 关系级联列
@@ -265,6 +267,7 @@ export default function RackFrontView({ rack, slots, onClose, scheme }: Props) {
             <h3 className="text-sm font-bold" style={{ color: scheme.text }}>{rack.name}</h3>
             <p className="text-[10px] mt-0.5" style={{ color: scheme.modalTextMuted }}>
               {rack.usedU}/{totalU}U · {usagePercent}% 已用 · {slots.length} 台设备
+              {unplaced.length > 0 ? ` · ${unplaced.length} 台未登记 U 位` : ''}
             </p>
           </div>
           <button onClick={onClose} className="transition-colors text-lg leading-none" style={{ color: scheme.modalTextMuted }}>✕</button>
@@ -355,6 +358,22 @@ export default function RackFrontView({ rack, slots, onClose, scheme }: Props) {
                   );
                 })}
               </div>
+            </div>
+          )}
+          {/* 未登记 U 位（iTop 里挂了机柜但 U 为空/0）：不占位，但必须看得见，
+              否则"被裁决腾位"的设备会像凭空消失一样从看板上掉下去 */}
+          {unplaced.length > 0 && (
+            <div className="mt-3 pt-2 border-t" style={{ borderColor: scheme.freeSegBg }}>
+              <p className="text-[10px] mb-1" style={{ color: scheme.modalTextMuted }}>
+                未登记 U 位（iTop 挂着机柜、U 为空/0，不占位）：{unplaced.length} 台
+              </p>
+              {unplaced.map(u => (
+                <div key={u.device_name} className="flex items-center gap-1.5 text-[11px] leading-5" style={{ color: scheme.text }}>
+                  <i className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: scheme.warn }} />
+                  <span className="truncate" title={u.reason}>{u.device_name}</span>
+                  <span className="text-[10px] shrink-0" style={{ color: scheme.modalTextMuted }}>{u.device_type}</span>
+                </div>
+              ))}
             </div>
           )}
         </div>

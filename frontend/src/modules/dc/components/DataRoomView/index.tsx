@@ -26,6 +26,7 @@ export default function DataRoomView() {
     alerts,
     selectedRack,
     rackSlots,
+    rackUnplaced,
     slotDetailOpen,
     startTime,
     fetchRackSlots,
@@ -118,6 +119,7 @@ export default function DataRoomView() {
         <RackFrontView
           rack={selectedRack}
           slots={rackSlots}
+          unplaced={rackUnplaced}
           onClose={handleCloseRack}
           scheme={scheme}
         />

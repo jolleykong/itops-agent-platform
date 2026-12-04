@@ -20,6 +20,7 @@ import { logger } from '../../../utils/logger';
 import { cmdbSyncStateRepo, cmdbSyncLogRepo, type CmdbSyncLogInput } from '../../../repositories';
 import { itopClient } from './itopClient';
 import { itopConfigService } from './itopConfigService';
+import { invalidateLiveSlotCache } from '../../dc/services/dcLiveSlots';
 import {
   upsertRoom,
   upsertRack,
@@ -142,6 +143,7 @@ async function syncAll(): Promise<SyncResult> {
     // 机柜重排（2026-12-03）：逐台同步在"对调/换位"时会互相挡住，
     // 全部收完后按机柜先腾后落，iTop 的排布才能真正落到 dc_rack_slots。
     const rep = reconcileQueuedSlots();
+    invalidateLiveSlotCache(); // 看板直读 iTop，同步完清缓存让新排布立刻可见
     if (rep.released || rep.placed || rep.skipped) {
       logger.info(`📐 [CMDB-Sync] 机柜重排：${rep.racks} 柜 腾空=${rep.released} 落位=${rep.placed} 跳过=${rep.skipped}`);
     }
