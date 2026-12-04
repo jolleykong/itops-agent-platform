@@ -954,7 +954,7 @@ export function reconcileRacks(records: RackDeviceRecord[]): {
     racks++;
     const tx = db.transaction(() => {
       // ── 目标态 ──
-      const desired = new Map<string, { type: string; u: number; ue: number }>();
+      const desired = new Map<string, { type: string; u: number; ue: number; h?: number }>();
       const unplacedList: Array<{ device_name: string; device_type: string; reason: string }> = [];
       for (const r of list) {
         const key = deviceIdByName(r.name) ?? r.name;
@@ -963,7 +963,7 @@ export function reconcileRacks(records: RackDeviceRecord[]): {
           // 否则所有设备都会被写成 1U —— 正是"看板只显示一格"的成因。
           const height = Number(r.nbU) || 0;
           const ue = r.ue > r.u ? r.ue : (height > 1 ? r.u + height - 1 : r.u);
-          desired.set(key, { type: slotTypeFor(r.finalclass ?? '', r.name), u: r.u, ue });
+          desired.set(key, { type: slotTypeFor(r.finalclass ?? '', r.name), u: r.u, ue, h: height });
         } else {
           unplaced++;
           unplacedList.push({
@@ -987,6 +987,16 @@ export function reconcileRacks(records: RackDeviceRecord[]): {
       const rows = db.prepare('SELECT id, device_id, start_u, end_u FROM dc_rack_slots WHERE rack_id = ?')
         .all(rackId) as { id: string; device_id: string; start_u: number; end_u: number }[];
       const current = new Map(rows.map((r) => [String(r.device_id), r]));
+
+      // 跨度兜底：iTop 的 rack_u_end 与 nb_u 都为空时（实测存在这种设备），
+      // 沿用现有槽位的跨度 —— 字段缺失不等于设备变矮，缩成 1U 会让看板少占一格。
+      for (const [key, want] of desired) {
+        if (want.ue > want.u) continue;
+        const cur = current.get(key);
+        if (cur && Number(cur.start_u) === want.u && Number(cur.end_u) > Number(cur.start_u)) {
+          want.ue = Number(cur.end_u);
+        }
+      }
 
       // ① 删除：iTop 本轮没有这台（改名/删除/退役）或已无 U 位。
       //    这是"副本永远多出几行"的根因 —— 逐台 upsert 从不回扫。
