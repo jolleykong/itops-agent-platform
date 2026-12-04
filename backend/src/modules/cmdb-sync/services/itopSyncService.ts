@@ -29,7 +29,7 @@ import {
   syncDeviceSlot,
   findRoomIdByName,
   retirePlatformCI,
-  reconcileRacks,
+  refreshRackMeta,
   type RackDeviceRecord,
 } from './cmdbSyncWriter';
 
@@ -145,9 +145,10 @@ async function syncAll(): Promise<SyncResult> {
     // 机柜全量对齐（2026-12-04）：把本轮拉到的**全部挂柜设备**按机柜 diff，
     // 新增/移动/**删除**（改名、退役、iTop 已删）一次做掉，两阶段先腾后落。
     // 逐台 upsert 永远做不到"删除"，副本里就会长期留着旧行。
-    const rep = reconcileRacks(rackRecords);
-    logger.info(`📐 [CMDB-Sync] 机柜对齐：${rep.racks} 柜 新增=${rep.placed} 移动=${rep.moved} `
-      + `删除=${rep.deleted} 未定位=${rep.unplaced} 跳过=${rep.skipped}`);
+    // 注意：这里只刷新"未登记 U 位"元数据，**不增删槽位**。
+    // 全量 diff 因"槽位键可能是 UUID 也可能是设备名"存在误删风险，已回退待统一口径。
+    const rep = refreshRackMeta(rackRecords);
+    logger.info(`📐 [CMDB-Sync] 机柜元数据：${rep.racks} 柜 未定位=${rep.unplaced}`);
 
     const durationMs = Date.now() - startTime;
     const totalErrors = Object.values(summary).reduce((sum, s) => sum + s.errors, 0);
@@ -577,9 +578,8 @@ export async function refreshRackCache(): Promise<{ ok: boolean; racks?: number;
       nbU: Number(f.nb_u) || 0,
     });
   }
-  const rep = reconcileRacks(records);
-  logger.info(`📐 [Rack-Cache] 刷新：${rep.racks} 柜 新增=${rep.placed} 移动=${rep.moved} `
-    + `删除=${rep.deleted} 未定位=${rep.unplaced} 跳过=${rep.skipped}`);
+  const rep = refreshRackMeta(records);
+  logger.info(`📐 [Rack-Cache] 刷新：${rep.racks} 柜 未定位=${rep.unplaced}（不增删槽位）`);
   return { ok: true, racks: rep.racks };
 }
 

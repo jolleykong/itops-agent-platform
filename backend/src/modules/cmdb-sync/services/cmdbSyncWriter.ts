@@ -1051,3 +1051,51 @@ export function reconcileRacks(records: RackDeviceRecord[]): {
   }
   return { racks, placed, moved, deleted, unplaced, skipped };
 }
+
+
+/**
+ * 只刷新"未定位"元数据（2026-12-04，临时收敛态）。
+ *
+ * 全量 diff（reconcileRacks）在真实数据上暴露了两个还没解决的前提：
+ *   ① 槽位 device_id 可能是平台 UUID，也可能是设备名（无 IP 占位设备），
+ *      按名字反查 UUID 存在一对多（同名多条 servers 记录），键对不上就会误删；
+ *   ② 目标 U 被"非本轮纳管"的占位行压着时只能跳过，整柜重排会反复腾空。
+ * 在把键口径统一（全部用设备名做槽位键）之前，先只做**安全的那一半**：
+ * 更新每柜的"未登记 U 位"清单与刷新时间，绝不增删槽位行。
+ * 位置的增删仍走既有逐台同步 + reconcileQueuedSlots（已验证收敛）。
+ */
+export function refreshRackMeta(records: RackDeviceRecord[]): { racks: number; unplaced: number } {
+  const byRack = new Map<string, RackDeviceRecord[]>();
+  for (const r of records) {
+    if (!r.itopRackId) continue;
+    const list = byRack.get(r.itopRackId);
+    if (list) list.push(r);
+    else byRack.set(r.itopRackId, [r]);
+  }
+  let unplaced = 0;
+  let racks = 0;
+  const now = new Date().toISOString();
+  for (const [itopRackId, list] of byRack) {
+    const rackId = findRackPlatformId(itopRackId);
+    if (!rackId) continue;
+    racks++;
+    const missing = list
+      .filter((r) => r.u <= 0)
+      .map((r) => ({
+        device_name: r.name,
+        device_type: slotTypeFor(r.finalclass ?? '', r.name),
+        reason: `iTop 挂了机柜，U 位为空/0（status=${r.status ?? '-'}）`,
+      }));
+    unplaced += missing.length;
+    try {
+      db.prepare('INSERT INTO dc_rack_cache_meta(rack_id, unplaced, refreshed_at) VALUES(?,?,?) '
+        + 'ON DUPLICATE KEY UPDATE unplaced=VALUES(unplaced), refreshed_at=VALUES(refreshed_at)')
+        .run(rackId, JSON.stringify(missing), now);
+    } catch {
+      db.prepare('INSERT INTO dc_rack_cache_meta(rack_id, unplaced, refreshed_at) VALUES(?,?,?) '
+        + 'ON CONFLICT(rack_id) DO UPDATE SET unplaced=excluded.unplaced, refreshed_at=excluded.refreshed_at')
+        .run(rackId, JSON.stringify(missing), now);
+    }
+  }
+  return { racks, unplaced };
+}
