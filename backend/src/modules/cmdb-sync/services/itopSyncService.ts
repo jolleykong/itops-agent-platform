@@ -532,11 +532,17 @@ export function isSyncing(): boolean {
   return syncInProgress;
 }
 
+// 机柜缓存刷新函数定义在下方（先声明后使用由 function 提升保证），
+// 注意必须挂到导出对象上 —— 只 export function 的话 serviceRegistry 调不到
+// （2026-12-04 实测启动即崩：startRackCacheRefresh is not a function）。
 export const itopSyncService = {
   syncAll,
   startSync,
   stopSync,
   isSyncing,
+  refreshRackCache,
+  startRackCacheRefresh,
+  stopRackCacheRefresh,
 };
 
 export default itopSyncService;
