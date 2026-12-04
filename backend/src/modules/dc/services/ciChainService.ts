@@ -1351,22 +1351,32 @@ async function rackChain(name: string): Promise<CiChain> {
     `SELECT DatacenterDevice WHERE rack_id = ${rackId}`,
     'name,finalclass,rack_u_start,rack_u_end,status',
   );
+  const hidden: string[] = [];
   const items = rows.map(r => {
     const f = r.fields || {};
     const u = fieldNum(f, 'rack_u_start');
     const ue = fieldNum(f, 'rack_u_end');
+    const name = String(f.name || '');
+    const status = fieldStr(f, 'status');
+    // 机柜里"看得见但已经不用"的对象必须过滤（2026-12-04 用户反馈"看板还是有很老的数据"）：
+    // 关系图早就按 isHiddenFromChain 过滤了，唯独机柜展开什么都没滤，
+    // 于是 iTop 里 22 台 obsolete、10 台 stock 全被画进机柜，看着像数据没更新。
+    if (isStaleStatus(status) || isDupResidue(name)) {
+      hidden.push(name);
+      return null;
+    }
     return {
       u,
       node: {
         class: String(f.finalclass || 'DatacenterDevice'),
-        name: String(f.name || ''),
+        name,
         // U 位为空/0 时明确标出来 —— iTop 里"挂了机柜但没有 U"是一种真实状态
         // （被台账裁决腾位后就是这样），不能含糊成"所在机柜"让人以为位置丢了。
         relation: u > 0 ? `U${u}${ue && ue !== u ? `-${ue}` : ''}` : '未登记 U 位',
-        status: fieldStr(f, 'status') || undefined,
+        status,
       } as CiChainNode,
     };
-  }).filter(x => x.node.name);
+  }).filter((x): x is { u: number; node: CiChainNode } => Boolean(x && x.node.name));
   items.sort((a, b) => (a.u || 999) - (b.u || 999));
 
   // 影子设备（2026-12-03 用户定则）：名字是 <主设备名>#2 的对象不是独立资产，
@@ -1376,7 +1386,11 @@ async function rackChain(name: string): Promise<CiChain> {
   for (const x of items) {
     if (SHADOW_SUFFIX.test(x.node.name)) x.node.extra = '影子设备';
   }
-  return { self, parents, children: items.map(x => x.node), source: 'itop' };
+  return {
+    self, parents, children: items.map(x => x.node), source: 'itop',
+    // 被过滤掉的退役对象如实报出来，避免"看不见就等于没有"的错觉
+    ...(hidden.length ? { degraded: `已隐藏 ${hidden.length} 台退役/重复对象（obsolete/__DUP__）` } : {}),
+  };
 }
 
 

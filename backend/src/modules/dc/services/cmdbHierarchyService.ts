@@ -29,6 +29,7 @@
 import { itopClient } from '../../cmdb-sync/services/itopClient';
 import { logger } from '../../../utils/logger';
 import db from '../../../models/database';
+import { isStaleStatus, isDupResidue } from './ciFilters';
 
 export interface OrgNode {
   id: string;
@@ -93,7 +94,7 @@ async function countDevicesByRack(): Promise<{ counts: Map<string, number>; fail
       const res = await itopClient.getObjects<Record<string, unknown>>(
         cls,
         `SELECT ${cls}`,
-        'rack_id',
+        'name,rack_id,status',
       );
       if (!res.success || !res.data) {
         failed.push(cls);
@@ -101,7 +102,12 @@ async function countDevicesByRack(): Promise<{ counts: Map<string, number>; fail
       }
       for (const entry of Object.values(res.data.objects)) {
         const rackId = fieldStr(entry.fields, 'rack_id');
-        if (rackId) counts.set(rackId, (counts.get(rackId) ?? 0) + 1);
+        if (!rackId) continue;
+        // 计数口径要与机柜展开一致：退役/重复对象不算"柜内设备"
+        const status = fieldStr(entry.fields, 'status');
+        const nm = fieldStr(entry.fields, 'name') ?? '';
+        if (isStaleStatus(status) || isDupResidue(nm)) continue;
+        counts.set(rackId, (counts.get(rackId) ?? 0) + 1);
       }
     } catch (err) {
       failed.push(cls);
