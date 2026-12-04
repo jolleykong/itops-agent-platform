@@ -200,7 +200,7 @@ export default function useDataRoom(): UseDataRoomReturn {
     // 所以不清一次拉到底就完（2026-12-04 用户要求"实时"）。
     const timer = window.setInterval(() => {
       if (!cancelled && document.visibilityState === 'visible') load();
-    }, 45_000);
+    }, 15_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, []);
 
