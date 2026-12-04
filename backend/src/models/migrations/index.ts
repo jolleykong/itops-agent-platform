@@ -129,6 +129,8 @@ import v065DcOrgs from './v065_dc_orgs';
 import v066NetworkIpAllowShared from './v066_network_ip_allow_shared';
 // === 存储设备类型白名单 v067 ===
 import v067NetworkDeviceTypeStorage from './v067_network_device_type_storage';
+// === 机房看板缓存元数据 v068 ===
+import v068DcRackCacheMeta from './v068_dc_rack_cache_meta';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -397,6 +399,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v066NetworkIpAllowShared,
   // v067: network_devices.device_type 白名单补 'storage'（StorageSystem 一律写库失败）
   v067NetworkDeviceTypeStorage,
+  // v068: 机房看板缓存元数据（未登记 U 位 + 刷新时间），看板不再直连 iTop
+  v068DcRackCacheMeta,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {

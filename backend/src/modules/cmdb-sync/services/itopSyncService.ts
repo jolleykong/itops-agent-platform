@@ -20,7 +20,7 @@ import { logger } from '../../../utils/logger';
 import { cmdbSyncStateRepo, cmdbSyncLogRepo, type CmdbSyncLogInput } from '../../../repositories';
 import { itopClient } from './itopClient';
 import { itopConfigService } from './itopConfigService';
-import { invalidateLiveSlotCache } from '../../dc/services/dcLiveSlots';
+
 import {
   upsertRoom,
   upsertRack,
@@ -29,9 +29,8 @@ import {
   syncDeviceSlot,
   findRoomIdByName,
   retirePlatformCI,
-  queueSlotIntent,
-  resetSlotQueue,
-  reconcileQueuedSlots,
+  reconcileRacks,
+  type RackDeviceRecord,
 } from './cmdbSyncWriter';
 
 // ============================================================
@@ -112,6 +111,9 @@ interface SyncStrategy<TFields> {
 // ============================================================
 
 let timer: ReturnType<typeof setInterval> | null = null;
+/** 本轮拉到的挂柜设备（供 reconcileRacks 做按柜 diff） */
+const rackRecords: RackDeviceRecord[] = [];
+let rackTimer: ReturnType<typeof setInterval> | null = null;
 let initialTimer: ReturnType<typeof setTimeout> | null = null;
 let syncInProgress = false;
 
@@ -132,7 +134,7 @@ async function syncAll(): Promise<SyncResult> {
 
   syncInProgress = true;
   logger.info(`🔄 [CMDB-Sync] 开始同步 batch=${batchId}`);
-  resetSlotQueue();
+  rackRecords.length = 0;
 
   try {
     await syncCIs(locationStrategy, batchId, summary);
@@ -140,13 +142,12 @@ async function syncAll(): Promise<SyncResult> {
     await syncCIs(serverStrategy, batchId, summary);
     await syncCIs(datacenterDeviceStrategy, batchId, summary);
 
-    // 机柜重排（2026-12-03）：逐台同步在"对调/换位"时会互相挡住，
-    // 全部收完后按机柜先腾后落，iTop 的排布才能真正落到 dc_rack_slots。
-    const rep = reconcileQueuedSlots();
-    invalidateLiveSlotCache(); // 看板直读 iTop，同步完清缓存让新排布立刻可见
-    if (rep.released || rep.placed || rep.skipped) {
-      logger.info(`📐 [CMDB-Sync] 机柜重排：${rep.racks} 柜 腾空=${rep.released} 落位=${rep.placed} 跳过=${rep.skipped}`);
-    }
+    // 机柜全量对齐（2026-12-04）：把本轮拉到的**全部挂柜设备**按机柜 diff，
+    // 新增/移动/**删除**（改名、退役、iTop 已删）一次做掉，两阶段先腾后落。
+    // 逐台 upsert 永远做不到"删除"，副本里就会长期留着旧行。
+    const rep = reconcileRacks(rackRecords);
+    logger.info(`📐 [CMDB-Sync] 机柜对齐：${rep.racks} 柜 新增=${rep.placed} 移动=${rep.moved} `
+      + `删除=${rep.deleted} 未定位=${rep.unplaced} 跳过=${rep.skipped}`);
 
     const durationMs = Date.now() - startTime;
     const totalErrors = Object.values(summary).reduce((sum, s) => sum + s.errors, 0);
@@ -417,10 +418,10 @@ const serverStrategy: SyncStrategy<ITopServer> = {
     // description 携带台账「位置:Uxx」标注 → 台账起始 U 命中（缺失则自动占位）
     const slot = syncDeviceSlot(res.id, 'server', fields.rack_id, fields.description,
       fields.rack_u_start, fields.rack_u_end);
-    const sU = Number(fields.rack_u_start), eU = Number(fields.rack_u_end || fields.rack_u_start);
-    if (res.id && fields.rack_id && Number.isFinite(sU) && sU > 0) {
-      queueSlotIntent({ itopRackId: String(fields.rack_id), deviceId: res.id,
-        deviceType: 'server', startU: sU, endU: Number.isFinite(eU) && eU >= sU ? eU : sU });
+    if (fields.rack_id) {
+      rackRecords.push({ itopRackId: String(fields.rack_id), name: String(fields.name ?? ''),
+        finalclass: 'Server', status: fields.status, u: Number(fields.rack_u_start) || 0,
+        uEnd: Number(fields.rack_u_end) || Number(fields.rack_u_start) || 0 });
     }
     return {
       platformId: res.id,
@@ -449,10 +450,11 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
       res.table === 'dc_pdus' ? (finalClass.includes('ups') ? 'ups' : 'pdu')
       : res.table === 'network_devices' ? (finalClass.includes('storage') ? 'storage' : 'network_device')
       : (/-SW\d+$/i.test(String(fields.name ?? '')) ? 'stack_member' : 'other');
-    const dU = Number(fields.rack_u_start), dE = Number(fields.rack_u_end || fields.rack_u_start);
-    if (res.id && fields.rack_id && Number.isFinite(dU) && dU > 0) {
-      queueSlotIntent({ itopRackId: String(fields.rack_id), deviceId: res.id,
-        deviceType: slotType, startU: dU, endU: Number.isFinite(dE) && dE >= dU ? dE : dU });
+    if (fields.rack_id) {
+      rackRecords.push({ itopRackId: String(fields.rack_id), name: String(fields.name ?? ''),
+        finalclass: String(fields.finalclass ?? ''), status: fields.status,
+        u: Number(fields.rack_u_start) || 0,
+        uEnd: Number(fields.rack_u_end) || Number(fields.rack_u_start) || 0 });
     }
     let slot;
     if (res.id) {
@@ -538,3 +540,50 @@ export const itopSyncService = {
 };
 
 export default itopSyncService;
+
+
+// ============================================================
+// 机柜缓存轻量刷新（2026-12-04）
+// ============================================================
+// 看板只读 dc_rack_slots（缓存），iTop 的压力由这里控制：
+// 每分钟**只发 1 次** OQL（不拉 Server/Location/Rack，不做 upsert），
+// 把结果按机柜 diff 进缓存。用户点开看板多少次都不会多压 iTop 一分。
+export async function refreshRackCache(): Promise<{ ok: boolean; racks?: number; error?: string }> {
+  if (!itopClient.isConfigured()) return { ok: false, error: 'iTop 未配置' };
+  const res = await itopClient.getObjects<Record<string, unknown>>(
+    'DatacenterDevice',
+    'SELECT DatacenterDevice WHERE rack_id > 0',
+    'name,finalclass,status,rack_id,rack_u_start,rack_u_end',
+  );
+  if (!res.success || !res.data) return { ok: false, error: res.error ?? '拉取失败' };
+  const records: RackDeviceRecord[] = [];
+  for (const o of Object.values(res.data.objects)) {
+    const f = o.fields || {};
+    const rackId = Number(f.rack_id) || 0;
+    if (!rackId) continue;
+    records.push({
+      itopRackId: String(rackId),
+      name: String(f.name ?? ''),
+      finalclass: String(f.finalclass ?? ''),
+      status: String(f.status ?? ''),
+      u: Number(f.rack_u_start) || 0,
+      uEnd: Number(f.rack_u_end) || Number(f.rack_u_start) || 0,
+    });
+  }
+  const rep = reconcileRacks(records);
+  logger.info(`📐 [Rack-Cache] 刷新：${rep.racks} 柜 新增=${rep.placed} 移动=${rep.moved} `
+    + `删除=${rep.deleted} 未定位=${rep.unplaced} 跳过=${rep.skipped}`);
+  return { ok: true, racks: rep.racks };
+}
+
+export function startRackCacheRefresh(seconds = 60): void {
+  if (rackTimer) return;
+  rackTimer = setInterval(() => {
+    refreshRackCache().catch((e) => logger.warn(`[Rack-Cache] 刷新失败：${e instanceof Error ? e.message : e}`));
+  }, seconds * 1000);
+  logger.info(`📐 [Rack-Cache] 机柜缓存刷新已启动，间隔 ${seconds}s（每轮 1 次 OQL）`);
+}
+
+export function stopRackCacheRefresh(): void {
+  if (rackTimer) { clearInterval(rackTimer); rackTimer = null; }
+}

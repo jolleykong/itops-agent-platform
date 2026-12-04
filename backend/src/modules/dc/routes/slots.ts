@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { dcCrudService } from '../services/dcCrudService';
-import { liveSlotsByRack } from '../services/dcLiveSlots';
+import { readSlots } from '../services/dcLiveSlots';
 import { DcSlotBusinessError } from '../services/dcSlotService';
 import { Router } from 'express';
 import { getErrorMessage } from '../../../utils/errorHelpers';
@@ -12,12 +12,12 @@ const router = Router();
 // GET /slots — 所有U位数据（DataRoom 3D调用）
 // 2026-12-04：位置一律取 iTop 实时值（dc_rack_slots 只做降级缓存），
 // 与 CMDB 看板同源，避免"两个看板各说各话"。
-router.get('/', async (_req: Request, res: Response) => {
+router.get('/', (_req: Request, res: Response) => {
   try {
-    const byRack = await liveSlotsByRack();
+    const { byRack, refreshedAt } = readSlots();
     const slots: unknown[] = [];
     for (const p of byRack.values()) slots.push(...p.slots);
-    res.json({ success: true, data: slots });
+    res.json({ success: true, data: slots, refreshedAt, source: 'cache' });
   } catch (error: unknown) {
     logger.error('Failed to operate dc slots', error);
     res.status(500).json({ success: false, message: getErrorMessage(error) });
@@ -26,22 +26,21 @@ router.get('/', async (_req: Request, res: Response) => {
 
 // GET /slots/batch — DataRoom 3D 聚合接口：一次性返回 slots + racks + rooms
 // 前端 useDataRoom.ts L92 消费；必须在 /:rackId 之前声明（Express 路由按声明顺序匹配）
-router.get('/batch', async (_req: Request, res: Response) => {
+router.get('/batch', (_req: Request, res: Response) => {
   try {
-    const byRack = await liveSlotsByRack();
+    const { byRack, refreshedAt } = readSlots();
     const slots: unknown[] = [];
     const unplaced: unknown[] = [];
-    let source: 'itop' | 'local' = 'itop';
-    for (const p of byRack.values()) {
+    for (const [rackId, p] of byRack) {
       slots.push(...p.slots);
-      unplaced.push(...p.unplaced);
-      if (p.source === 'local') source = 'local';
+      for (const u of p.unplaced) unplaced.push({ ...u, rack_id: rackId });
     }
     const racks = dcCrudService.racks.list();
     const rooms = dcCrudService.rooms.list();
     // unplaced = iTop 里挂着机柜但 U 位为空/0 的设备：看板要"看得见但不占位"，
     // 不能让它凭空消失（那会让人以为设备没了）。
-    res.json({ success: true, data: { slots, racks, rooms, unplaced, source } });
+    // 缓存口径：source=cache + refreshedAt，前端据此显示"数据更新于 …"
+    res.json({ success: true, data: { slots, racks, rooms, unplaced, source: 'cache', refreshedAt } });
   } catch (error: unknown) {
     logger.error('Failed to operate dc slots', error);
     res.status(500).json({ success: false, message: getErrorMessage(error) });
@@ -49,12 +48,12 @@ router.get('/batch', async (_req: Request, res: Response) => {
 });
 
 // GET /slots/:rackId — 按机柜获取U位（同样取 iTop 实时值）
-router.get('/:rackId', async (req: Request, res: Response) => {
+router.get('/:rackId', (req: Request, res: Response) => {
   try {
-    const byRack = await liveSlotsByRack();
+    const { byRack } = readSlots(req.params.rackId);
     const payload = byRack.get(req.params.rackId);
     if (payload) {
-      return res.json({ success: true, data: payload.slots, unplaced: payload.unplaced, source: payload.source });
+      return res.json({ success: true, data: payload.slots, unplaced: payload.unplaced, source: payload.source, refreshedAt: payload.refreshedAt });
     }
     // 平台不认识的机柜 → 退回旧查询（保持既有行为）
     const slots = dcCrudService.slots.listByRackWithDeviceInfo(req.params.rackId);

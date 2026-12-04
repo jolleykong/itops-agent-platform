@@ -89,6 +89,8 @@ interface Props {
   slots: SlotInfo[];
   /** iTop 里挂着机柜但 U 位为空/0 的设备（不占位，但必须列出来） */
   unplaced?: Array<{ device_name: string; device_type: string; reason: string }>;
+  /** 缓存刷新时间（ISO）；看板只读缓存，不直连 iTop */
+  refreshedAt?: string | null;
   onClose: () => void;
   scheme: DcScheme;
 }
@@ -161,7 +163,7 @@ interface CascadeLevel {
   node?: CiChainNode;
 }
 
-export default function RackFrontView({ rack, slots, unplaced = [], onClose, scheme }: Props) {
+export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt = null, onClose, scheme }: Props) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<SlotInfo | null>(null);
   // CI 关系级联列
@@ -376,6 +378,13 @@ export default function RackFrontView({ rack, slots, unplaced = [], onClose, sch
               ))}
             </div>
           )}
+        </div>
+
+        {/* 数据新鲜度：位置来自 iTop 的缓存（60s 刷新），此处显式告知，避免"看着像实时" */}
+        <div className="px-4 pb-1 shrink-0 text-[10px]" style={{ color: scheme.modalTextMuted }}>
+          {refreshedAt
+            ? `U 位数据取自 iTop 缓存 · 更新于 ${new Date(refreshedAt).toLocaleTimeString('zh-CN', { hour12: false })}`
+            : 'U 位数据尚未同步（等待首次刷新）'}
         </div>
 
         {/* 图例 */}

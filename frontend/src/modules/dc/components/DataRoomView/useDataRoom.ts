@@ -70,6 +70,8 @@ interface UseDataRoomReturn {
   rackSlotsMap: Record<string, SlotInfo[]>;
   /** 柜内"挂了机柜但 U 位为空"的设备（iTop 实况，不占位） */
   rackUnplaced: UnplacedDevice[];
+  /** 缓存刷新时间（看板只读缓存，不直连 iTop） */
+  refreshedAt: string | null;
   slotDetailOpen: boolean;
   startTime: number;
   fetchRackSlots: (rackId: string) => Promise<void>;
@@ -88,6 +90,7 @@ export default function useDataRoom(): UseDataRoomReturn {
   const [rackSlots, setRackSlots] = useState<SlotInfo[]>([]);
   const [rackSlotsMap, setRackSlotsMap] = useState<Record<string, SlotInfo[]>>({});
   const [unplacedByRack, setUnplacedByRack] = useState<Record<string, UnplacedDevice[]>>({});
+  const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const [slotDetailOpen, setSlotDetailOpen] = useState(false);
   const startTime = useRef(Date.now());
 
@@ -146,6 +149,7 @@ export default function useDataRoom(): UseDataRoomReturn {
           unByRack[u.rack_id].push(u);
         }
         setUnplacedByRack(unByRack);
+        setRefreshedAt((slotsRes.data?.data?.refreshedAt as string) ?? null);
 
         // 处理机柜列表
         const rawRacks = ((rackRes.data?.data ?? rackRes.data) || []) as RawRackItem[];
@@ -278,6 +282,7 @@ export default function useDataRoom(): UseDataRoomReturn {
     rackSlots,
     rackSlotsMap,
     rackUnplaced,
+    refreshedAt,
     slotDetailOpen,
     startTime: startTime.current,
     fetchRackSlots,

@@ -889,3 +889,153 @@ export function reconcileQueuedSlots(): { racks: number; released: number; place
   }
   return { racks: byRack.size, released, placed, skipped };
 }
+
+// ============================================================
+// 机柜全量对齐（2026-12-04）：把 dc_rack_slots 变成 iTop 的"可靠缓存"
+// ============================================================
+// 旧同步是**逐台 upsert**，天生做不好三件事：
+//   ① 删除：iTop 里对象改名/删除/退役后，没有任何路径会去删那条旧槽位
+//      （实测残留 11 条，含把 UUID 当设备名的行）；
+//   ② 移动：目标 U 被占时只能"保持原位"，整柜偏移（LGY-2-22 整排 +6U）永远修不掉；
+//   ③ 无 IP 设备：storage / 交换机这类拿设备名当 device_id，进不了"先腾后落"队列。
+// 现在改成**按机柜全量对齐**：拿本轮拉到的全部挂柜设备，逐个机柜 diff
+// （新增 / 移动 / 删除 / 未定位），两阶段先腾后落，且以 iTop 为唯一真相。
+
+export interface RackDeviceRecord {
+  itopRackId: string;
+  name: string;
+  finalclass?: string;
+  status?: string;
+  u: number;
+  uEnd: number;
+}
+
+function slotTypeFor(finalclass: string, name: string): string {
+  const fc = (finalclass || '').toLowerCase();
+  if (fc.includes('storage')) return 'storage';
+  if (fc.includes('pdu')) return 'pdu';
+  if (fc.includes('ups')) return 'ups';
+  if (/#\d+$/.test(name)) return 'shadow';
+  if (/-SW\d+$/i.test(name)) return 'stack_member';
+  if (fc.includes('server')) return 'server';
+  if (fc.includes('network') || fc.includes('switch') || fc.includes('router')
+    || fc.includes('firewall') || fc.includes('loadbalancer')) return 'network_device';
+  return 'other';
+}
+
+/** 设备名 → 平台主键（servers / network_devices）；找不到返回 null，调用方用名字占位 */
+function deviceIdByName(name: string): string | null {
+  const n = (name || '').trim();
+  if (!n) return null;
+  const s = db.prepare('SELECT id FROM servers WHERE name = ? LIMIT 1').get(n) as { id: string } | undefined;
+  if (s) return s.id;
+  const nd = db.prepare('SELECT id FROM network_devices WHERE name = ? LIMIT 1').get(n) as { id: string } | undefined;
+  return nd ? nd.id : null;
+}
+
+export function reconcileRacks(records: RackDeviceRecord[]): {
+  racks: number; placed: number; moved: number; deleted: number; unplaced: number; skipped: number;
+} {
+  const byRack = new Map<string, RackDeviceRecord[]>();
+  for (const r of records) {
+    if (!r.itopRackId) continue;
+    const list = byRack.get(r.itopRackId);
+    if (list) list.push(r);
+    else byRack.set(r.itopRackId, [r]);
+  }
+
+  let placed = 0; let moved = 0; let deleted = 0; let unplaced = 0; let skipped = 0; let racks = 0;
+
+  for (const [itopRackId, list] of byRack) {
+    const rackId = findRackPlatformId(itopRackId);
+    if (!rackId) continue;
+    racks++;
+    const tx = db.transaction(() => {
+      // ── 目标态 ──
+      const desired = new Map<string, { type: string; u: number; ue: number }>();
+      const unplacedList: Array<{ device_name: string; device_type: string; reason: string }> = [];
+      for (const r of list) {
+        const key = deviceIdByName(r.name) ?? r.name;
+        if (r.u > 0) {
+          desired.set(key, {
+            type: slotTypeFor(r.finalclass ?? '', r.name),
+            u: r.u,
+            ue: r.ue >= r.u ? r.ue : r.u,
+          });
+        } else {
+          unplaced++;
+          unplacedList.push({
+            device_name: r.name,
+            device_type: slotTypeFor(r.finalclass ?? '', r.name),
+            reason: `iTop 挂了机柜，U 位为空/0（status=${r.status ?? '-'}）`,
+          });
+        }
+      }
+      // 缓存元数据：看板读它拿"未登记 U 位"和"数据刷新时间"，不再自己查 iTop
+      try {
+        db.prepare('INSERT INTO dc_rack_cache_meta(rack_id, unplaced, refreshed_at) VALUES(?,?,?) '
+          + 'ON DUPLICATE KEY UPDATE unplaced=VALUES(unplaced), refreshed_at=VALUES(refreshed_at)')
+          .run(rackId, JSON.stringify(unplacedList), new Date().toISOString());
+      } catch {
+        db.prepare('INSERT INTO dc_rack_cache_meta(rack_id, unplaced, refreshed_at) VALUES(?,?,?) '
+          + 'ON CONFLICT(rack_id) DO UPDATE SET unplaced=excluded.unplaced, refreshed_at=excluded.refreshed_at')
+          .run(rackId, JSON.stringify(unplacedList), new Date().toISOString());
+      }
+
+      const rows = db.prepare('SELECT id, device_id, start_u, end_u FROM dc_rack_slots WHERE rack_id = ?')
+        .all(rackId) as { id: string; device_id: string; start_u: number; end_u: number }[];
+      const current = new Map(rows.map((r) => [String(r.device_id), r]));
+
+      // ① 删除：iTop 本轮没有这台（改名/删除/退役）或已无 U 位。
+      //    这是"副本永远多出几行"的根因 —— 逐台 upsert 从不回扫。
+      for (const [key, row] of current) {
+        if (!desired.has(key)) {
+          db.prepare('DELETE FROM dc_rack_slots WHERE id = ?').run(row.id);
+          current.delete(key);
+          deleted++;
+        }
+      }
+
+      // ② 分出"不动"和"要挪"
+      const stay: Array<{ u: number; ue: number }> = [];
+      const movers: Array<{ key: string; type: string; u: number; ue: number }> = [];
+      for (const [key, want] of desired) {
+        const cur = current.get(key);
+        if (cur && Number(cur.start_u) === want.u && Number(cur.end_u) === want.ue) {
+          stay.push({ u: want.u, ue: want.ue });
+        } else {
+          movers.push({ key, ...want });
+        }
+      }
+
+      // ③ 落位：占用 = 不动的槽位 + 已落位的。反复扫直到没有进展，
+      //    这样"对调"能自己解开（A 让出 U4 后 B 才落得进去），而不会互相挡死。
+      //    确实落不下的（被人工占位/未纳管对象压着）**保留原槽位**，不删不塞。
+      const occ = [...stay];
+      let pending = movers;
+      const placeOne = (m: { key: string; type: string; u: number; ue: number }) => {
+        const cur = current.get(m.key);
+        if (cur) db.prepare('DELETE FROM dc_rack_slots WHERE id = ?').run(cur.id);
+        db.prepare(
+          `INSERT INTO dc_rack_slots (id, rack_id, device_id, device_type, start_u, end_u, position_face, notes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'front', 'iTop 同步', datetime('now','localtime'), datetime('now','localtime'))`,
+        ).run(crypto.randomUUID(), rackId, m.key, m.type, m.u, m.ue);
+        occ.push({ u: m.u, ue: m.ue });
+        current.set(m.key, { id: 'new', device_id: m.key, start_u: m.u, end_u: m.ue });
+        if (cur) moved++; else placed++;
+      };
+      for (;;) {
+        const next: typeof pending = [];
+        for (const m of pending) {
+          if (occ.some((o) => m.u <= o.ue && o.u <= m.ue)) next.push(m);
+          else placeOne(m);
+        }
+        if (next.length === pending.length) { skipped += next.length; break; }
+        pending = next;
+        if (!pending.length) break;
+      }
+    });
+    tx();
+  }
+  return { racks, placed, moved, deleted, unplaced, skipped };
+}
