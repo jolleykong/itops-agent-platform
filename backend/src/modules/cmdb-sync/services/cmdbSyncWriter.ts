@@ -908,6 +908,8 @@ export interface RackDeviceRecord {
   status?: string;
   u: number;
   uEnd: number;
+  /** iTop nb_u = 设备高度；rack_u_end 缺失时用它算区间（实测 OQL 偶尔不返回 end） */
+  nbU?: number;
 }
 
 function slotTypeFor(finalclass: string, name: string): string {
@@ -957,11 +959,11 @@ export function reconcileRacks(records: RackDeviceRecord[]): {
       for (const r of list) {
         const key = deviceIdByName(r.name) ?? r.name;
         if (r.u > 0) {
-          desired.set(key, {
-            type: slotTypeFor(r.finalclass ?? '', r.name),
-            u: r.u,
-            ue: r.ue >= r.u ? r.ue : r.u,
-          });
+          // 区间口径：rack_u_end 优先；缺失/异常时用 nb_u（高度）算，
+          // 否则所有设备都会被写成 1U —— 正是"看板只显示一格"的成因。
+          const height = Number(r.nbU) || 0;
+          const ue = r.ue > r.u ? r.ue : (height > 1 ? r.u + height - 1 : r.u);
+          desired.set(key, { type: slotTypeFor(r.finalclass ?? '', r.name), u: r.u, ue });
         } else {
           unplaced++;
           unplacedList.push({

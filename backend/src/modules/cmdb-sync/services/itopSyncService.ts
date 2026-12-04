@@ -411,7 +411,7 @@ const serverStrategy: SyncStrategy<ITopServer> = {
   ciType: 'Server',
   oql: 'SELECT Server',
   outputFields:
-    'name, managementip, svrbizip_name, osfamily_name, organization_name, status, serialnumber, rack_id, rack_u_start, rack_u_end, description, model_name, brand_name',
+    'name, managementip, svrbizip_name, osfamily_name, organization_name, status, serialnumber, rack_id, rack_u_start, rack_u_end, nb_u, description, model_name, brand_name',
   upsert: (fields, { existingId }) => {
     const res = upsertServer(existingId, fields);
     // 挂柜关系：rack_id 经 Rack idMap 解析后写 dc_rack_slots；
@@ -421,7 +421,7 @@ const serverStrategy: SyncStrategy<ITopServer> = {
     if (fields.rack_id) {
       rackRecords.push({ itopRackId: String(fields.rack_id), name: String(fields.name ?? ''),
         finalclass: 'Server', status: fields.status, u: Number(fields.rack_u_start) || 0,
-        uEnd: Number(fields.rack_u_end) || Number(fields.rack_u_start) || 0 });
+        uEnd: Number(fields.rack_u_end) || 0, nbU: Number(fields.nb_u) || 0 });
     }
     return {
       platformId: res.id,
@@ -438,7 +438,7 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
   // （按名字占位挂柜产生双份槽位）。排除后仅剩真正的机房设备（NetworkDevice/PDU/UPS/StorageSystem...）
   oql: "SELECT DatacenterDevice WHERE finalclass != 'Server'",
   outputFields:
-    'name, description, managementip, finalclass, organization_name, serialnumber, rack_id, rack_u_start, rack_u_end, networkdevicetype_id_friendlyname, model_name, brand_name, status',
+    'name, description, managementip, finalclass, organization_name, serialnumber, rack_id, rack_u_start, rack_u_end, nb_u, networkdevicetype_id_friendlyname, model_name, brand_name, status',
   upsert: (fields, { existingId }) => {
     const res = upsertDatacenterDevice(existingId, fields);
     // 挂柜关系：U 位优先从 description 台账标注「位置：Uxx」解析
@@ -454,7 +454,7 @@ const datacenterDeviceStrategy: SyncStrategy<ITopDatacenterDevice> = {
       rackRecords.push({ itopRackId: String(fields.rack_id), name: String(fields.name ?? ''),
         finalclass: String(fields.finalclass ?? ''), status: fields.status,
         u: Number(fields.rack_u_start) || 0,
-        uEnd: Number(fields.rack_u_end) || Number(fields.rack_u_start) || 0 });
+        uEnd: Number(fields.rack_u_end) || 0, nbU: Number(fields.nb_u) || 0 });
     }
     let slot;
     if (res.id) {
@@ -559,7 +559,7 @@ export async function refreshRackCache(): Promise<{ ok: boolean; racks?: number;
   const res = await itopClient.getObjects<Record<string, unknown>>(
     'DatacenterDevice',
     'SELECT DatacenterDevice WHERE rack_id > 0',
-    'name,finalclass,status,rack_id,rack_u_start,rack_u_end',
+    'name,finalclass,status,rack_id,rack_u_start,rack_u_end,nb_u',
   );
   if (!res.success || !res.data) return { ok: false, error: res.error ?? '拉取失败' };
   const records: RackDeviceRecord[] = [];
@@ -573,7 +573,8 @@ export async function refreshRackCache(): Promise<{ ok: boolean; racks?: number;
       finalclass: String(f.finalclass ?? ''),
       status: String(f.status ?? ''),
       u: Number(f.rack_u_start) || 0,
-      uEnd: Number(f.rack_u_end) || Number(f.rack_u_start) || 0,
+      uEnd: Number(f.rack_u_end) || 0,
+      nbU: Number(f.nb_u) || 0,
     });
   }
   const rep = reconcileRacks(records);
