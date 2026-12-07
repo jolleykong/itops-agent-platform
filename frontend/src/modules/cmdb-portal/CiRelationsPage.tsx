@@ -1,20 +1,20 @@
 /**
- * CiRelationsPage — 资源工作台 · CMDB 全量 CI 关系展开（真实数据）
+ * CiRelationsPage — CMDB CI 关系查询与明细
  *
- * 数据源：GET /dc/ci-relations（后端一次构建全量关系图：iTop 批量 OQL + cipipe netobs/netlinks）
- * 与机房看板「CI 链路」的分工：
- *   机房看板 = 从一台设备往下钻，逐层懒加载；
- *   本页     = 全量一次性展开，用于全景浏览、按类/轴筛选、孤立对象识别、关系覆盖统计。
+ * 数据源：GET /dc/ci-relations（后端一次构建全量关系图：iTop 批量 OQL + cipipe 观测）
  *
- * 交互：左侧按类/关系轴筛选；表格分页浏览每台 CI 的上下级与三轴归属；
- *      点击行在下方展开该 CI 的全部关系边（三轴分组）与「跳转机房看板」入口。
+ * 定位（2026-12-07 用户定则）：
+ *   这是 aiops 平台内的 CI 关系查询/展示页，不是占位看板。
+ *   页面只保留「多条件查询 + 结果明细 + 关系来源」三件事：
+ *     · 查询条件可由本页表单独立输入，也可由「资源统计」的统计条目点击带入；
+ *     · 条件写入 URL（?tab=relations&...），可收藏 / 分享 / 刷新不丢；
+ *     · 结果表格分页展示命中 CI，展开后显示上下级关系与每条关系的来源。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Checkbox, Input, Select } from 'antd';
 import { Search } from 'lucide-react';
 import api from '../../lib/api';
-import CiTopologyCanvas from './CiTopologyCanvas';
 
 type RelAxis = 'host' | 'storage' | 'network' | 'db' | 'rack' | 'os' | 'uses';
 
@@ -63,11 +63,8 @@ interface RelStats {
   isolated: number;
   byAxis: Record<string, number>;
   byClass: Record<string, number>;
-  /** 数字外键精确解析的关系数（治理指标：越高越好） */
   idJoin: number;
-  /** 友好名降级兜底的关系数（治理指标：应逐步归零） */
   nameFallback: number;
-  /** 多源观测的机器数（网络接入点不唯一） */
   multiSourceHosts: number;
 }
 
@@ -77,7 +74,6 @@ interface RelGraph {
   nodes: RelNode[];
   edges: RelEdge[];
   isolated: string[];
-  networkRoots: { root: string; count: number }[];
   gaps: string[];
 }
 
@@ -86,9 +82,15 @@ const CLASS_LABEL: Record<string, string> = {
   VirtualMachine: '虚拟机',
   Hypervisor: '虚拟化宿主',
   DBServer: '数据库实例',
+  DBCluster: '数据库集群',
   NetworkDevice: '网络设备',
   StorageSystem: '存储系统',
+  LogicalVolume: '存储卷 / LUN',
   Rack: '机柜',
+  Location: '机房',
+  PDU: 'PDU',
+  UPS: 'UPS',
+  AppService: '应用服务',
   OsHost: '操作系统（Zabbix）',
 };
 
@@ -113,8 +115,6 @@ const AXIS_BADGE: Record<RelAxis, string> = {
 };
 
 const PAGE_SIZE = 50;
-
-type Tab = 'canvas' | 'detail' | 'roots' | 'isolated' | 'matrix';
 
 export default function CiRelationsPage() {
   const navigate = useNavigate();
@@ -143,11 +143,6 @@ export default function CiRelationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [includeDup, setIncludeDup] = useState(qDup || false);
-
-  const [tab, setTab] = useState<Tab>(hasQuery ? 'detail' : 'canvas');
-  const [clsFilter, setClsFilter] = useState<string>(qClass);
-  const [axisFilter, setAxisFilter] = useState<'' | RelAxis>('');
-  const [keyword, setKeyword] = useState(qKeyword);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
   /** 查询表单草稿：点「查询」才写入 URL，避免每敲一个字都刷新 */
@@ -179,12 +174,9 @@ export default function CiRelationsPage() {
     }
   }, []);
 
-  // 统计页下钻会改 URL（?tab=relations&osFamily=...），这里同步成页面过滤条件。
+  // 统计页下钻或本页表单都会改 URL，这里同步表单草稿与残渣开关。
   useEffect(() => {
-    setClsFilter(qClass);
-    setKeyword(qKeyword);
     setIncludeDup(qDup);
-    if (hasQuery) setTab('detail');
     setPage(0);
     setForm({
       keyword: qKeyword, cls: qClass, osFamily: qOsFamily, osVersion: qOsVersion,
@@ -194,6 +186,8 @@ export default function CiRelationsPage() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey]);
+
+  useEffect(() => { void load(effectiveDup); }, [load, effectiveDup]);
 
   /** 把表单条件写入 URL（页面唯一真值，可收藏/分享） */
   const applyForm = useCallback(() => {
@@ -215,8 +209,6 @@ export default function CiRelationsPage() {
   const resetForm = useCallback(() => {
     navigate('/workbench?tab=relations');
   }, [navigate]);
-
-  useEffect(() => { void load(effectiveDup); }, [load, effectiveDup]);
 
   /** 边索引：节点键 → 出边/入边（展开单点关系用，避免再请求后端） */
   const edgeIndex = useMemo(() => {
@@ -256,16 +248,11 @@ export default function CiRelationsPage() {
   }, [graph, edgeIndex, nodeByKey, qHost]);
 
   const filtered = useMemo(() => {
-    const kw = keyword.trim().toLowerCase();
+    const kw = qKeyword.trim().toLowerCase();
     return (graph?.nodes ?? []).filter(n => {
-      if (clsFilter) {
-        if (n.class !== clsFilter) return false;
-      } else if (n.class === 'OsHost') {
-        // 默认视图聚焦 iTop 原生 CI（与「真实 CI 总数」口径一致）；
-        // OS 层在左侧类型里单独可选
-        return false;
-      }
-      if (axisFilter && !n.axes.includes(axisFilter)) return false;
+      // OS 层虚拟节点已退役（方案 A：OS 是设备属性），本页不展示。
+      if (n.class === 'OsHost') return false;
+      if (qClass && n.class !== qClass) return false;
       if (qOsFamily && n.osFamily !== qOsFamily) return false;
       if (qOsVersion && n.osVersion !== qOsVersion) return false;
       if (qDbTopology) {
@@ -294,22 +281,17 @@ export default function CiRelationsPage() {
       if (kw && !(n.name.toLowerCase().includes(kw) || (n.ip ?? '').includes(kw))) return false;
       return true;
     });
-  }, [graph, clsFilter, axisFilter, keyword, qOsFamily, qOsVersion, qDbTopology,
-      qBrand, qPowerState, qStatus, qHost, qIsolated, qDup, qMulti, qHasChildren,
+  }, [graph, qClass, qOsFamily, qOsVersion, qDbTopology, qBrand, qPowerState,
+      qStatus, qHost, qKeyword, qIsolated, qDup, qMulti, qHasChildren,
       isolatedSet, hostMatchKeys]);
 
   const pageRows = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
 
-  const clsList = useMemo(() => {
-    const keys = Object.keys(graph?.stats.byClass ?? {});
-    return keys.sort((a, b) => (graph!.stats.byClass[b] ?? 0) - (graph!.stats.byClass[a] ?? 0));
-  }, [graph]);
-
   if (loading) {
     return (
       <div className="cmdb-proto" style={{ padding: '18px 22px' }}>
-        <div className="note">正在构建 CMDB 全量 CI 关系图（iTop 按类批量拉取 + cipipe 观测合并），首次加载约需数秒…</div>
+        <div className="note">正在构建 CMDB 关系图（iTop 按类批量拉取 + cipipe 观测合并），首次加载约需数秒…</div>
       </div>
     );
   }
@@ -318,13 +300,12 @@ export default function CiRelationsPage() {
     return (
       <div className="cmdb-proto" style={{ padding: '18px 22px' }}>
         <div className="notice">加载失败：{error ?? '无数据'}</div>
-        <button className="btn" onClick={() => void load(includeDup, true)}>重试</button>
+        <button className="btn" onClick={() => void load(effectiveDup, true)}>重试</button>
       </div>
     );
   }
 
   const { stats } = graph;
-  const pct = (n: number) => (stats.total ? Math.round((n / stats.total) * 1000) / 10 : 0);
 
   const uniq = (arr: string[]) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
   const classOptions = Object.keys(stats.byClass)
@@ -385,43 +366,22 @@ export default function CiRelationsPage() {
             : 'iTop CMDB 对象 + cipipe 关系图（每条关系的来源见展开明细）';
 
   return (
-    <div className="cmdb-proto" style={{ padding: '18px 22px 60px', maxWidth: 1920, margin: '0 auto' }}>
-      {hasQuery ? (
-        <div className="note" style={{ borderColor: '#93c5fd', background: '#eff6ff' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-            <b>查询条件</b>
-            {qTitle && <span className="badge b">{qTitle}</span>}
-            {queryChips.map(c => (
-              <span key={`${c.label}:${c.value}`} className="badge">{c.label}：{c.value}</span>
-            ))}
-            <button className="btn" onClick={() => navigate('/workbench?tab=relations')}>清除条件</button>
-            <button className="btn" onClick={() => void load(effectiveDup, true)} title="跳过缓存强制重建（约 8 秒）">重新构建</button>
-          </div>
-          <div style={{ marginTop: 6, fontSize: 11.5, color: '#4b5563' }}>
-            来源：{querySource}
-            　·　命中 {filtered.length} 项 CI
-            　·　生成时间 {new Date(graph.generatedAt).toLocaleString('zh-CN', { hour12: false })}
-          </div>
+    <div className="cmdb-proto" style={{ padding: '18px 22px 60px', maxWidth: 1600, margin: '0 auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <div style={{ fontSize: 12, color: '#6b7280' }}>
+          数据来自 iTop 实时关系图 · 生成时间 {new Date(graph.generatedAt).toLocaleString('zh-CN', { hour12: false })}
         </div>
-      ) : (
-        <div className="note">
-          <b>全量 CI 关系展开</b>　数据来自 iTop 实时查询（按类批量 OQL）+ cipipe 网络观测（netobs / netlinks）+ 本地 Zabbix 主机表（运行层）。
-          口径：已剔除 <code>obsolete / inactive</code> 状态对象与 <code>__DUP_*</code> 同步残渣（可勾选查看）；OS 层为 Zabbix 主机虚拟类，不占 iTop CI 名额。
-          生成时间 {new Date(graph.generatedAt).toLocaleString('zh-CN', { hour12: false })}
-          <label style={{ marginLeft: 12 }}>
-            <input
-              type="checkbox"
-              checked={includeDup}
-              onChange={e => setIncludeDup(e.target.checked)}
-              style={{ marginRight: 4 }}
-            />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Checkbox checked={includeDup} disabled={qDup} onChange={e => setIncludeDup(e.target.checked)}>
             含同步残渣（__DUP_*）
-          </label>
-          <button className="btn" style={{ marginLeft: 12 }} onClick={() => void load(includeDup, true)} title="跳过缓存强制重建（约 8 秒）">重新构建</button>
+          </Checkbox>
+          <Button size="small" onClick={() => void load(effectiveDup, true)} title="跳过缓存强制重建（约 8 秒）">
+            重新构建
+          </Button>
         </div>
-      )}
+      </div>
 
-      {/* 多条件查询（2026-12-07）：页面自身可独立查询，不再只能从资源统计点进来 */}
+      {/* 多条件查询：页面自身可独立查询，不再只能从资源统计点进来 */}
       <div style={{ marginBottom: 12, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 12 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
           <Input
@@ -463,275 +423,114 @@ export default function CiRelationsPage() {
         </div>
       </div>
 
-      <div className="workspace">
-        <div className="ws-head">
-          <div>
-            <h2>CI 关系明细</h2>
-            <p>
-              {hasQuery ? `查询命中 ${filtered.length} 项` : `全量 CI ${stats.total.toLocaleString()} 项`}
-              　·　关系边 {graph.edges.length.toLocaleString()} 条　·　孤立 {stats.isolated.toLocaleString()} 项
-            </p>
+      {hasQuery && (
+        <div className="note" style={{ borderColor: '#93c5fd', background: '#eff6ff' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            <b>查询条件</b>
+            {qTitle && <span className="badge b">{qTitle}</span>}
+            {queryChips.map(c => (
+              <span key={`${c.label}:${c.value}`} className="badge">{c.label}：{c.value}</span>
+            ))}
+            <button className="btn" onClick={resetForm}>清除条件</button>
+          </div>
+          <div style={{ marginTop: 6, fontSize: 11.5, color: '#4b5563' }}>
+            来源：{querySource}　·　命中 {filtered.length} 项 CI
           </div>
         </div>
+      )}
 
-        <div className="ws-body">
-          <div className="sidebar">
-            <div className="grp-t">对象类型</div>
-            <a className={clsFilter === '' ? 'on' : ''} onClick={() => { setClsFilter(''); setForm(f => ({ ...f, cls: '' })); setPage(0); }}>
-              全部对象（{stats.total}）
-            </a>
-            {clsList.map(c => (
-              <a
-                key={c}
-                className={clsFilter === c ? 'on' : ''}
-                onClick={() => { setClsFilter(c); setForm(f => ({ ...f, cls: c })); setPage(0); }}
-              >
-                {CLASS_LABEL[c] ?? c}（{stats.byClass[c]}）
-              </a>
-            ))}
-            {stats.osNodes > 0 && (
-              <a
-                className={clsFilter === 'OsHost' ? 'on' : ''}
-                onClick={() => { setClsFilter('OsHost'); setForm(f => ({ ...f, cls: 'OsHost' })); setPage(0); }}
-              >
-                {CLASS_LABEL.OsHost}（{stats.osNodes}）
-              </a>
-            )}
-            <div className="grp-t">关系轴</div>
-            <a className={axisFilter === '' ? 'on' : ''} onClick={() => { setAxisFilter(''); setPage(0); }}>
-              全部轴
-            </a>
-            {(['network', 'host', 'storage', 'db', 'rack', 'os', 'uses'] as RelAxis[]).map(a => (
-              <a
-                key={a}
-                className={axisFilter === a ? 'on' : ''}
-                onClick={() => { setAxisFilter(a); setPage(0); }}
-              >
-                {AXIS_LABEL[a]}（{stats.byAxis[a] ?? 0}）
-              </a>
-            ))}
-            <div className="grp-t">视图</div>
-            <a className={tab === 'canvas' ? 'on' : ''} onClick={() => setTab('canvas')}>拓扑画布</a>
-            <a className={tab === 'detail' ? 'on' : ''} onClick={() => setTab('detail')}>关系明细</a>
-            <a className={tab === 'roots' ? 'on' : ''} onClick={() => setTab('roots')}>网络根源聚合</a>
-            <a className={tab === 'isolated' ? 'on' : ''} onClick={() => setTab('isolated')}>孤立对象（{stats.isolated}）</a>
-            <a className={tab === 'matrix' ? 'on' : ''} onClick={() => setTab('matrix')}>覆盖矩阵</a>
-          </div>
+      {graph.gaps.length > 0 && (
+        <div className="notice">
+          {graph.gaps.map((g, i) => <div key={i}>⚠ {g}</div>)}
+        </div>
+      )}
 
-          <div className="content">
-            {graph.gaps.length > 0 && (
-              <div className="notice">
-                {graph.gaps.map((g, i) => <div key={i}>⚠ {g}</div>)}
-              </div>
-            )}
-
-            {tab === 'canvas' && (
-              <>
-                <div className="sec-t">
-                  关系拓扑画布
-                  <span className="badge">按关系轴分层</span>
-                  <span className="badge b">数字外键 {stats.idJoin}</span>
-                  {stats.nameFallback > 0 && (
-                    <span className="badge o">友好名降级 {stats.nameFallback}</span>
-                  )}
-                </div>
-                <CiTopologyCanvas nodes={graph.nodes} edges={graph.edges} />
-              </>
-            )}
-
-            {tab === 'detail' && (
-              <>
-                <div className="sec-t">
-                  CI 关系明细
-                  <span className="badge">{filtered.length} 项命中</span>
-                  {clsFilter && <span className="badge b">{CLASS_LABEL[clsFilter] ?? clsFilter}</span>}
-                  {axisFilter && <span className="badge g">{AXIS_LABEL[axisFilter]}</span>}
-                </div>
-                <table className="ltbl">
-                  <thead>
-                    <tr>
-                      <th>类型</th>
-                      <th>名称</th>
-                      <th>管理 IP</th>
-                      <th>OS / 电源</th>
-                      <th>下级</th>
-                      <th>上级</th>
-                      <th>关系轴</th>
-                      <th>最近上级</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pageRows.map(n => {
-                      const isOpen = expanded === n.key;
-                      return (
-                        <tr key={n.key} style={{ background: isOpen ? '#f0f7ff' : undefined }}>
-                          <td><span className="badge b">{CLASS_LABEL[n.class] ?? n.class}</span></td>
-                          <td title={n.name} style={{ maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {n.name}
-                            {n.dup && <span className="badge r" style={{ marginLeft: 6 }}>残渣</span>}
-                          </td>
-                          <td style={{ fontFamily: 'monospace', fontSize: 11.5 }}>{n.ip ?? '—'}</td>
-                          <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={n.osFamily ? `${n.osFamily}${n.osVersion ? ` ${n.osVersion}` : ''}` : (n.powerState ?? '')}>
-                            {n.osFamily
-                              ? `${n.osFamily}${n.osVersion ? ` ${n.osVersion}` : ''}`
-                              : (n.powerState ?? '—')}
-                          </td>
-                          <td>{n.children || '—'}</td>
-                          <td>{n.parents || '—'}</td>
-                          <td>
-                            {n.axes.length === 0
-                              ? <span className="badge">无关系</span>
-                              : n.axes.map(a => (
-                                <span key={a} className={`badge ${AXIS_BADGE[a]}`} style={{ marginRight: 3 }}>
-                                  {AXIS_LABEL[a]}
-                                </span>
-                              ))}
-                          </td>
-                          <td style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={[n.dims.network, n.dims.host].filter(Boolean).join(' / ')}>
-                            {n.dims.host ?? n.dims.network ?? '—'}
-                            {n.netObserverCount != null && n.netObserverCount > 1 && (
-                              <span className="badge o" style={{ marginLeft: 4 }} title="被多台交换机同时观测，接入点不唯一">
-                                {n.netObserverCount} 源
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            <button
-                              className="btn"
-                              style={{ padding: '3px 8px', fontSize: 11 }}
-                              onClick={() => setExpanded(isOpen ? null : n.key)}
-                            >
-                              {isOpen ? '收起' : '展开关系'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {pageRows.length === 0 && (
-                      <tr><td colSpan={9} style={{ color: '#6b7280' }}>没有匹配的 CI</td></tr>
-                    )}
-                  </tbody>
-                </table>
-
-                {expanded && (
-                  <NodeRelations
-                    nodeKey={expanded}
-                    node={nodeByKey.get(expanded)}
-                    outs={edgeIndex.out.get(expanded) ?? []}
-                    ins={edgeIndex.inn.get(expanded) ?? []}
-                    nodeByKey={nodeByKey}
-                    isolated={isolatedSet.has(expanded)}
-                  />
-                )}
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 12 }}>
-                  <button className="btn" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
-                  <span style={{ color: '#6b7280' }}>第 {page + 1} / {pageCount} 页</span>
-                  <button className="btn" disabled={page >= pageCount - 1} onClick={() => setPage(p => Math.min(pageCount - 1, p + 1))}>下一页</button>
-                </div>
-              </>
-            )}
-
-            {tab === 'roots' && (
-              <>
-                <div className="sec-t">网络轴根源聚合 <span className="badge">收敛到核心/出口的对象数</span></div>
-                <table className="ltbl">
-                  <thead><tr><th>根源设备</th><th>收敛对象数</th><th>占比</th></tr></thead>
-                  <tbody>
-                    {graph.networkRoots.map(r => (
-                      <tr key={r.root}>
-                        <td style={{ fontFamily: 'monospace' }}>{r.root}</td>
-                        <td>{r.count}</td>
-                        <td>{pct(r.count)}%</td>
-                      </tr>
+      <div className="sec-t">
+        CI 关系明细
+        <span className="badge">{filtered.length} 项命中</span>
+      </div>
+      <table className="ltbl">
+        <thead>
+          <tr>
+            <th>类型</th>
+            <th>名称</th>
+            <th>管理 IP</th>
+            <th>OS / 电源</th>
+            <th>下级</th>
+            <th>上级</th>
+            <th>关系轴</th>
+            <th>最近上级</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {pageRows.map(n => {
+            const isOpen = expanded === n.key;
+            return (
+              <tr key={n.key} style={{ background: isOpen ? '#f0f7ff' : undefined }}>
+                <td><span className="badge b">{CLASS_LABEL[n.class] ?? n.class}</span></td>
+                <td title={n.name} style={{ maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {n.name}
+                  {n.dup && <span className="badge r" style={{ marginLeft: 6 }}>残渣</span>}
+                </td>
+                <td style={{ fontFamily: 'monospace', fontSize: 11.5 }}>{n.ip ?? '—'}</td>
+                <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={n.osFamily ? `${n.osFamily}${n.osVersion ? ` ${n.osVersion}` : ''}` : (n.powerState ?? '')}>
+                  {n.osFamily
+                    ? `${n.osFamily}${n.osVersion ? ` ${n.osVersion}` : ''}`
+                    : (n.powerState ?? '—')}
+                </td>
+                <td>{n.children || '—'}</td>
+                <td>{n.parents || '—'}</td>
+                <td>
+                  {n.axes.length === 0
+                    ? <span className="badge">无关系</span>
+                    : n.axes.map(a => (
+                      <span key={a} className={`badge ${AXIS_BADGE[a]}`} style={{ marginRight: 3 }}>
+                        {AXIS_LABEL[a]}
+                      </span>
                     ))}
-                    {graph.networkRoots.length === 0 && (
-                      <tr><td colSpan={3} style={{ color: '#6b7280' }}>无网络轴数据</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </>
-            )}
-
-            {tab === 'isolated' && (
-              <>
-                <div className="sec-t">孤立对象 <span className="badge r">{stats.isolated} 项</span></div>
-                <p style={{ fontSize: 12, color: '#6b7280', marginBottom: 10 }}>
-                  这些 CI 在 CMDB 中既没有下级也没有上级，无法参与任何链路递归——多数是同步残渣、
-                  未纳管设备或关联字段为空的机器。
-                </p>
-                <table className="ltbl">
-                  <thead><tr><th>类型</th><th>名称</th><th>管理 IP</th><th>状态</th></tr></thead>
-                  <tbody>
-                    {graph.isolated.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE).map(k => {
-                      const n = nodeByKey.get(k);
-                      return (
-                        <tr key={k}>
-                          <td><span className="badge">{CLASS_LABEL[n?.class ?? ''] ?? n?.class ?? '—'}</span></td>
-                          <td title={n?.name}>{n?.name ?? k}</td>
-                          <td style={{ fontFamily: 'monospace', fontSize: 11.5 }}>{n?.ip ?? '—'}</td>
-                          <td>{n?.status ?? '—'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 12 }}>
-                  <button className="btn" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
-                  <span style={{ color: '#6b7280' }}>
-                    第 {page + 1} / {Math.max(1, Math.ceil(stats.isolated / PAGE_SIZE))} 页
-                  </span>
+                </td>
+                <td style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={[n.dims.network, n.dims.host].filter(Boolean).join(' / ')}>
+                  {n.dims.host ?? n.dims.network ?? '—'}
+                  {n.netObserverCount != null && n.netObserverCount > 1 && (
+                    <span className="badge o" style={{ marginLeft: 4 }} title="被多台交换机同时观测，接入点不唯一">
+                      {n.netObserverCount} 源
+                    </span>
+                  )}
+                </td>
+                <td>
                   <button
                     className="btn"
-                    disabled={page >= Math.ceil(stats.isolated / PAGE_SIZE) - 1}
-                    onClick={() => setPage(p => p + 1)}
+                    style={{ padding: '3px 8px', fontSize: 11 }}
+                    onClick={() => setExpanded(isOpen ? null : n.key)}
                   >
-                    下一页
+                    {isOpen ? '收起' : '展开关系'}
                   </button>
-                </div>
-              </>
-            )}
+                </td>
+              </tr>
+            );
+          })}
+          {pageRows.length === 0 && (
+            <tr><td colSpan={9} style={{ color: '#6b7280' }}>没有匹配的 CI</td></tr>
+          )}
+        </tbody>
+      </table>
 
-            {tab === 'matrix' && (
-              <>
-                <div className="sec-t">关系覆盖矩阵 <span className="badge">按对象类型统计</span></div>
-                <table className="ltbl">
-                  <thead>
-                    <tr>
-                      <th>对象类型</th>
-                      <th>数量</th>
-                      <th>有下级</th>
-                      <th>网络轴</th>
-                      <th>宿主轴</th>
-                      <th>数据库</th>
-                      <th>位置</th>
-                      <th>孤立</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {clsList.map(c => {
-                      const sub = graph.nodes.filter(n => n.class === c);
-                      const cnt = (f: (n: RelNode) => boolean) => sub.filter(f).length;
-                      return (
-                        <tr key={c}>
-                          <td><span className="badge b">{CLASS_LABEL[c] ?? c}</span></td>
-                          <td>{sub.length}</td>
-                          <td>{cnt(n => n.children > 0)}</td>
-                          <td>{cnt(n => n.axes.includes('network'))}</td>
-                          <td>{cnt(n => n.axes.includes('host'))}</td>
-                          <td>{cnt(n => n.axes.includes('db'))}</td>
-                          <td>{cnt(n => n.axes.includes('rack'))}</td>
-                          <td>{cnt(n => isolatedSet.has(n.key))}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </>
-            )}
-          </div>
-        </div>
+      {expanded && (
+        <NodeRelations
+          nodeKey={expanded}
+          node={nodeByKey.get(expanded)}
+          outs={edgeIndex.out.get(expanded) ?? []}
+          ins={edgeIndex.inn.get(expanded) ?? []}
+          nodeByKey={nodeByKey}
+          isolated={isolatedSet.has(expanded)}
+        />
+      )}
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 12 }}>
+        <button className="btn" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
+        <span style={{ color: '#6b7280' }}>第 {page + 1} / {pageCount} 页</span>
+        <button className="btn" disabled={page >= pageCount - 1} onClick={() => setPage(p => Math.min(pageCount - 1, p + 1))}>下一页</button>
       </div>
     </div>
   );
@@ -752,7 +551,7 @@ const ORIGIN_BADGE: Record<string, string> = {
   local: '',
 };
 
-/** 单个 CI 的全量关系展开：上级（按三轴分组）+ 下级（按关系类型分组） */
+/** 单个 CI 的全量关系展开：上级 + 下级，并标注每条关系的来源 */
 function NodeRelations({
   nodeKey, node, outs, ins, nodeByKey, isolated,
 }: {
