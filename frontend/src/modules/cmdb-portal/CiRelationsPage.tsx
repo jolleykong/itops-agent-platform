@@ -123,6 +123,7 @@ export default function CiRelationsPage() {
   const qDbTopology = searchParams.get('dbTopology') ?? '';
   const qBrand = searchParams.get('brand') ?? '';
   const qPowerState = searchParams.get('powerState') ?? '';
+  const qStatus = searchParams.get('status') ?? '';
   const qHost = searchParams.get('host') ?? '';
   const qKeyword = searchParams.get('keyword') ?? '';
   const qIsolated = searchParams.get('isolated') === '1';
@@ -132,7 +133,7 @@ export default function CiRelationsPage() {
   const qTitle = searchParams.get('title') ?? '';
   const hasQuery = Boolean(
     qClass || qOsFamily || qOsVersion || qDbTopology || qBrand || qPowerState
-    || qHost || qKeyword || qIsolated || qDup || qMulti || qHasChildren,
+    || qStatus || qHost || qKeyword || qIsolated || qDup || qMulti || qHasChildren,
   );
   const queryKey = searchParams.toString();
 
@@ -199,6 +200,25 @@ export default function CiRelationsPage() {
 
   const isolatedSet = useMemo(() => new Set(graph?.isolated ?? []), [graph]);
 
+  /**
+   * 「宿主」条件：统计页的 topHosts 是 ESXi 名，而 VM 节点自身的 dims.host
+   * 是空的（宿主轴的边方向是 VM → Hypervisor，dims 记在目标端）。
+   * 所以要从出边里反查：哪些 VM 的 host 边指向这个名字。
+   */
+  const hostMatchKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (!qHost) return keys;
+    for (const n of graph?.nodes ?? []) {
+      if (n.name === qHost) keys.add(n.key);
+    }
+    for (const [from, edges] of edgeIndex.out) {
+      if (edges.some(e => e.axis === 'host' && nodeByKey.get(e.to)?.name === qHost)) {
+        keys.add(from);
+      }
+    }
+    return keys;
+  }, [graph, edgeIndex, nodeByKey, qHost]);
+
   const filtered = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
     return (graph?.nodes ?? []).filter(n => {
@@ -222,7 +242,15 @@ export default function CiRelationsPage() {
       }
       if (qBrand && n.brand !== qBrand) return false;
       if (qPowerState && n.powerState !== qPowerState) return false;
-      if (qHost && !(n.dims.host === qHost || n.name === qHost)) return false;
+      if (qStatus) {
+        const unset = !n.status;
+        if (qStatus === '未设置') {
+          if (!unset) return false;
+        } else if (n.status !== qStatus) {
+          return false;
+        }
+      }
+      if (qHost && !hostMatchKeys.has(n.key)) return false;
       if (qIsolated && !isolatedSet.has(n.key)) return false;
       if (qDup && !n.dup) return false;
       if (qMulti && !((n.netObserverCount ?? 0) > 1)) return false;
@@ -231,7 +259,8 @@ export default function CiRelationsPage() {
       return true;
     });
   }, [graph, clsFilter, axisFilter, keyword, qOsFamily, qOsVersion, qDbTopology,
-      qBrand, qPowerState, qHost, qIsolated, qDup, qMulti, qHasChildren, isolatedSet]);
+      qBrand, qPowerState, qStatus, qHost, qIsolated, qDup, qMulti, qHasChildren,
+      isolatedSet, hostMatchKeys]);
 
   const pageRows = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -268,6 +297,7 @@ export default function CiRelationsPage() {
   if (qDbTopology) queryChips.push({ label: '数据库形态', value: qDbTopology });
   if (qBrand) queryChips.push({ label: '厂商', value: qBrand });
   if (qPowerState) queryChips.push({ label: '电源状态', value: qPowerState });
+  if (qStatus) queryChips.push({ label: '生命周期', value: qStatus });
   if (qHost) queryChips.push({ label: '宿主', value: qHost });
   if (qIsolated) queryChips.push({ label: '范围', value: '孤立对象' });
   if (qDup) queryChips.push({ label: '范围', value: '同步残渣' });

@@ -136,11 +136,12 @@ function BarList({
   );
 }
 
-/** 状态分块：在用 / 关机 / 未知 */
+/** 状态分块：在用 / 关机 / 未知。onPartClick 用于下钻 CI 明细。 */
 function StateSegments({
-  parts,
+  parts, onPartClick,
 }: {
   parts: Array<{ label: string; value: number; color: string }>;
+  onPartClick?: (part: { label: string; value: number; color: string }) => void;
 }) {
   const total = parts.reduce((s, p) => s + p.value, 0);
   return (
@@ -149,14 +150,24 @@ function StateSegments({
         {parts.map(p => (
           <div
             key={p.label}
-            style={{ width: total ? `${(p.value / total) * 100}%` : '0%', background: p.color }}
-            title={`${p.label} ${p.value}`}
+            style={{
+              width: total ? `${(p.value / total) * 100}%` : '0%',
+              background: p.color,
+              cursor: onPartClick ? 'pointer' : undefined,
+            }}
+            onClick={onPartClick ? () => onPartClick(p) : undefined}
+            title={onPartClick ? `查看「${p.label}」的 CI 明细` : `${p.label} ${p.value}`}
           />
         ))}
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
         {parts.map(p => (
-          <div key={p.label} className="flex items-center gap-1.5 text-sm">
+          <div
+            key={p.label}
+            className={`flex items-center gap-1.5 text-sm ${onPartClick ? 'cursor-pointer rounded px-1 -mx-1 hover:bg-blue-50/70 dark:hover:bg-blue-500/10' : ''}`}
+            onClick={onPartClick ? () => onPartClick(p) : undefined}
+            title={onPartClick ? '查看该状态的 CI 关系明细' : undefined}
+          >
             <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />
             <span className="text-text-secondary">{p.label}</span>
             <span className="font-semibold text-text-primary tabular-nums">{p.value}</span>
@@ -502,16 +513,33 @@ export default function WorkbenchStatsPage() {
                           <span className="text-sm font-medium">虚拟机（iTop power_state）</span>
                           <span className="text-xs text-text-tertiary">业务口径：运行 / 关机 / 挂起</span>
                         </div>
-                        <StateSegments parts={vmParts} />
+                        <StateSegments
+                          parts={vmParts}
+                          onPartClick={p => {
+                            const map: Record<string, string> = {
+                              '运行中': 'running', '已关机': 'stopped',
+                              '挂起': 'suspended', '未知': 'unknown',
+                            };
+                            openRelations({ class: 'VirtualMachine', powerState: map[p.label] }, `虚拟机状态：${p.label}`);
+                          }}
+                        />
                       </div>
                       <div>
                         <div className="text-sm font-medium mb-2">物理机生命周期（iTop status）</div>
                         <div className="flex flex-wrap gap-2">
-                          {stats.serverLifecycle.map(item => (
-                            <Tag key={item.name} className="!m-0">
-                              {item.name} <b className="ml-1">{item.count}</b>
-                            </Tag>
-                          ))}
+                          {stats.serverLifecycle.map(item => {
+                            const m = item.name.match(/（([^）]+)）/);
+                            const status = m ? m[1] : '未设置';
+                            return (
+                              <Tag
+                                key={item.name}
+                                className="!m-0 cursor-pointer hover:opacity-80"
+                                onClick={() => openRelations({ class: 'Server', status }, `物理机状态：${item.name}`)}
+                              >
+                                {item.name} <b className="ml-1">{item.count}</b>
+                              </Tag>
+                            );
+                          })}
                         </div>
                       </div>
                     </div>
