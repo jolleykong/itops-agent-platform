@@ -21,7 +21,7 @@
 
 import { itopClient } from '../../cmdb-sync/services/itopClient';
 import { zabbixConnectionStore } from '../../monitor/services/zabbixConnectionStore';
-import { isDupResidue, isPlaceholderName } from './ciFilters';
+import { isDupResidue, isPlaceholderName, parseObjectId } from './ciFilters';
 import { logger } from '../../../utils/logger';
 
 // ============================================================
@@ -37,6 +37,8 @@ export interface CountItem {
 
 export interface ResourceStats {
   generatedAt: string;
+  /** 视图作用域：all=管理视角；org=单租户（iTop organization） */
+  scope?: { mode: 'all' | 'org'; orgId?: string };
   source: {
     itop: boolean;
     zabbix: boolean;
@@ -389,11 +391,12 @@ interface CacheEntry {
   stats: ResourceStats;
 }
 
-let cache: CacheEntry | null = null;
+/** 按作用域缓存：全体 + 每个租户各一份，避免切租户时互相覆盖 */
+const cache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 export function invalidateResourceStats(): void {
-  cache = null;
+  cache.clear();
 }
 
 const CLASS_LABELS: Record<string, string> = {
@@ -415,49 +418,98 @@ const CLASS_LABELS: Record<string, string> = {
   Phone: '电话',
 };
 
-export async function buildResourceStats(force = false): Promise<ResourceStats> {
-  if (!force && cache && Date.now() - cache.at < CACHE_TTL_MS) {
-    return { ...cache.stats, source: { ...cache.stats.source, cached: true } };
+export async function buildResourceStats(
+  force = false,
+  orgId?: string,
+): Promise<ResourceStats> {
+  const org = (orgId ?? '').trim();
+  const cacheKey = org ? `org:${org}` : 'all';
+  const hit = cache.get(cacheKey);
+  if (!force && hit && Date.now() - hit.at < CACHE_TTL_MS) {
+    return { ...hit.stats, source: { ...hit.stats.source, cached: true } };
   }
 
   const [
-    servers,
-    vms,
-    hypervisors,
-    dbServers,
-    dbClusters,
-    networkDevices,
-    storageSystems,
-    volumes,
-    links,
-    vlans,
-    ipInterfaces,
-    volumeMounts,
-    functionalCi,
+    rawServers,
+    rawVms,
+    rawHypervisors,
+    rawDbServers,
+    rawDbClusters,
+    rawNetworkDevices,
+    rawStorageSystems,
+    rawVolumes,
+    rawLinks,
+    rawVlans,
+    rawIpInterfaces,
+    rawVolumeMounts,
+    rawFunctionalCi,
+    physicalInterfaces,
     zabbix,
   ] = await Promise.all([
-    fetchClass('Server', 'name,status,managementip,osfamily_id,osfamily_name,osversion_id,osversion_name,brand_name,model_name,serialnumber'),
-    fetchClass('VirtualMachine', 'name,power_state,managementip,virtualhost_id,virtualhost_id_friendlyname,osfamily_id,osfamily_name,osversion_id,osversion_name'),
-    fetchClass('Hypervisor', 'name,managementip,server_id,server_id_friendlyname'),
-    fetchClass('DBServer', 'name,db_topology,db_listener_ip,dbcluster_id,dbcluster_id_friendlyname'),
-    fetchClass('DBCluster', 'name,listener_ip,cluster_type'),
-    fetchClass('NetworkDevice', 'name,status,managementip,brand_name,model_name,networkdevicetype_id,networkdevicetype_id_friendlyname'),
-    fetchClass('StorageSystem', 'name,brand_name,model_name'),
+    fetchClass('Server', 'name,status,managementip,osfamily_id,osfamily_name,osversion_id,osversion_name,brand_name,model_name,serialnumber,org_id'),
+    fetchClass('VirtualMachine', 'name,power_state,managementip,virtualhost_id,virtualhost_id_friendlyname,osfamily_id,osfamily_name,osversion_id,osversion_name,org_id'),
+    fetchClass('Hypervisor', 'name,managementip,server_id,server_id_friendlyname,org_id'),
+    fetchClass('DBServer', 'name,db_topology,db_listener_ip,dbcluster_id,dbcluster_id_friendlyname,org_id'),
+    fetchClass('DBCluster', 'name,listener_ip,cluster_type,org_id'),
+    fetchClass('NetworkDevice', 'name,status,managementip,brand_name,model_name,networkdevicetype_id,networkdevicetype_id_friendlyname,org_id'),
+    fetchClass('StorageSystem', 'name,brand_name,model_name,org_id'),
     fetchClass('LogicalVolume', 'name,size,lun_id,raid_level,storagesystem_id,storagesystem_id_friendlyname'),
     fetchClass('lnkConnectableCIToNetworkDevice', 'connectableci_id,networkdevice_id'),
-    fetchClass('VLAN', 'name'),
+    fetchClass('VLAN', 'name,org_id'),
     fetchClass('IPInterface', 'name'),
     fetchClass('lnkServerToVolume', 'server_id,logicalvolume_id'),
-    fetchClass('FunctionalCI', 'name,finalclass'),
+    fetchClass('FunctionalCI', 'name,finalclass,org_id'),
+    fetchClass('PhysicalInterface', 'connectableci_id'),
     fetchZabbixSnapshot(),
   ]);
 
-  // 剔除同步重复残渣（__DUP_*）：它们不是独立资产
-  const cleanServers = servers.filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
-  const cleanVms = vms.filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
-  const cleanNetwork = networkDevices.filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
-  const cleanStorage = storageSystems.filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
-  const cleanVolumes = volumes.filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
+  // 单租户视图：按 iTop organization 过滤。租户锚点用 iTop org（当前唯一
+  // 已经落在资源上的边界）；dc_orgs 的企业/机房仍用于看板的层级导航。
+  const scoped = (rows: ItopEntry[]): ItopEntry[] => (
+    org ? rows.filter(e => fieldStr(e.fields, 'org_id') === org) : rows
+  );
+  const scopedFunctionalCi = scoped(rawFunctionalCi);
+  const scopeStorage = scoped(rawStorageSystems);
+  const scopeIds = new Set<number>();
+  for (const rows of [
+    scoped(rawServers), scoped(rawVms), scoped(rawHypervisors),
+    scoped(rawDbServers), scopeStorage, scoped(rawNetworkDevices),
+  ]) {
+    for (const e of rows) {
+      const id = parseObjectId(e.key);
+      if (id != null) scopeIds.add(id);
+    }
+  }
+  const storageIds = new Set<number>();
+  for (const e of scopeStorage) {
+    const id = parseObjectId(e.key);
+    if (id != null) storageIds.add(id);
+  }
+
+  // 剔除同步重复残渣（__DUP_*）：它们不是独立资产。
+  // LogicalVolume 没有 org_id，单租户视图按所属存储系统归属。
+  const cleanServers = scoped(rawServers).filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
+  const cleanVms = scoped(rawVms).filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
+  const cleanNetwork = scoped(rawNetworkDevices).filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
+  const cleanStorage = scopeStorage.filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
+  const cleanVolumes = rawVolumes
+    .filter(e => !org || storageIds.has(fieldNum(e.fields, 'storagesystem_id')))
+    .filter(e => !isDupResidue(fieldStr(e.fields, 'name')));
+  const hypervisors = scoped(rawHypervisors);
+  const dbServers = scoped(rawDbServers);
+  const dbClusters = scoped(rawDbClusters);
+  const vlans = scoped(rawVlans);
+  const functionalCi = scopedFunctionalCi;
+  const links = org
+    ? rawLinks.filter(e => scopeIds.has(fieldNum(e.fields, 'connectableci_id')))
+    : rawLinks;
+  const volumeMounts = org
+    ? rawVolumeMounts.filter(e => scopeIds.has(fieldNum(e.fields, 'server_id')))
+    : rawVolumeMounts;
+  // IPInterface 本身没有 org_id；单租户视图按物理接口的 connectableci_id 归属。
+  const ipInterfaces = org
+    ? physicalInterfaces.filter(e => scopeIds.has(fieldNum(e.fields, 'connectableci_id')))
+    : rawIpInterfaces;
 
   // ---- Zabbix：内核 + 物理机在线状态 ----
   const kernelCounts = new Map<string, number>();
@@ -467,6 +519,27 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
   const availabilityByName = new Map<string, 'online' | 'offline' | 'unknown'>();
 
   const zabbixConfigured = zabbix !== null;
+  // 单租户视图下，内核统计只取该租户资源匹配到的 Zabbix 主机；
+  // 否则会出现「租户只有 3 台机器，内核分布却有 400 台」。
+  const orgHostIds = new Set<string>();
+  if (org && zabbix) {
+    const orgIps = new Set<string>();
+    const orgNames = new Set<string>();
+    for (const e of [...cleanServers, ...cleanVms]) {
+      const ip = fieldStr(e.fields, 'managementip');
+      const name = fieldStr(e.fields, 'name');
+      if (ip) orgIps.add(ip);
+      if (name) orgNames.add(name.toLowerCase());
+    }
+    for (const host of zabbix.hosts) {
+      const ifs = Array.isArray(host.interfaces) ? host.interfaces : [];
+      const hit = ifs.some(i => (i.ip && orgIps.has(i.ip.trim()))
+        || (i.dns && orgIps.has(i.dns.trim())))
+        || orgNames.has(host.host.trim().toLowerCase())
+        || (host.name ? orgNames.has(host.name.trim().toLowerCase()) : false);
+      if (hit) orgHostIds.add(String(host.hostid));
+    }
+  }
   if (zabbix) {
     for (const host of zabbix.hosts) {
       const ifs = Array.isArray(host.interfaces) ? host.interfaces : [];
@@ -483,7 +556,8 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
       if (host.name) availabilityByName.set(host.name.trim().toLowerCase(), state);
     }
 
-    for (const raw of zabbix.osText.values()) {
+    for (const [hostid, raw] of zabbix.osText.entries()) {
+      if (org && !orgHostIds.has(String(hostid))) continue;
       const parsed = parseKernel(raw);
       if (!parsed) continue;
       if (parsed.kind === 'windows') {
@@ -692,6 +766,9 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
 
   // ---- 数据缺口 ----
   const gaps: string[] = [];
+  if (org) {
+    gaps.push(`租户视图：只统计 iTop organization=${org} 下的 CI；物理机在线状态与内核按该组织资源匹配。`);
+  }
   if (cleanServers.length - serversWithOs > 0) {
     gaps.push(`物理机操作系统字段覆盖 ${serversWithOs}/${cleanServers.length}，未填写的计入「未采集」，未做猜测。`);
   }
@@ -716,8 +793,18 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
     gaps.push(`数据库实例拓扑未归类 ${dbTopology.find(t => t.name === '未归类')?.count ?? 0} 个，单点/RAC 身份不明确。`);
   }
 
+  const hostsWithKernel = zabbix
+    ? (org
+      ? [...orgHostIds].filter(id => zabbix.osText.has(id)).length
+      : zabbix.osText.size)
+    : 0;
+  const zabbixHosts = zabbix
+    ? (org ? orgHostIds.size : zabbix.hosts.length)
+    : 0;
+
   const stats: ResourceStats = {
     generatedAt: new Date().toISOString(),
+    scope: org ? { mode: 'org', orgId: org } : { mode: 'all' },
     source: {
       itop: cleanServers.length + cleanVms.length + cleanNetwork.length + functionalCi.length > 0,
       zabbix: zabbixConfigured,
@@ -768,8 +855,8 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
         serversTotal: cleanServers.length,
         vmsWithOs,
         vmsTotal: cleanVms.length,
-        hostsWithKernel: zabbix ? zabbix.osText.size : 0,
-        zabbixHosts: zabbix ? zabbix.hosts.length : 0,
+        hostsWithKernel,
+        zabbixHosts,
       },
     },
     network: {
@@ -800,9 +887,9 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
     gaps,
   };
 
-  cache = { at: Date.now(), stats };
+  cache.set(cacheKey, { at: Date.now(), stats });
   logger.info(
-    `resourceStats: CI=${ciTotal} 物理机=${cleanServers.length} VM=${cleanVms.length} ` +
+    `resourceStats[${org || 'all'}]: CI=${ciTotal} 物理机=${cleanServers.length} VM=${cleanVms.length} ` +
     `DB=${dbServers.length} 网络=${cleanNetwork.length} 存储卷=${cleanVolumes.length} ` +
     `内核种类=${kernelCounts.size}`,
   );

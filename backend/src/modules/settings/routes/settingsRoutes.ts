@@ -30,6 +30,27 @@ router.put('/', (req: Request, res: Response) => {
   }
 });
 
+router.get('/navigation', (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, data: { config: settingsCrudService.getMenuLayout() } });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to fetch navigation layout' });
+  }
+});
+
+router.put('/navigation', requireRole('admin'), (req: Request, res: Response) => {
+  try {
+    const config = (req.body as { config?: unknown })?.config ?? req.body;
+    const result = settingsCrudService.saveMenuLayout(config);
+    if (!result.success) {
+      return res.status(400).json({ success: false, error: result.error });
+    }
+    res.json({ success: true, message: 'Navigation layout updated' });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to update navigation layout' });
+  }
+});
+
 router.get('/api-keys', requireRole('admin'), (_req: Request, res: Response) => {
   try {
     const providers = credentialService.listProviders();

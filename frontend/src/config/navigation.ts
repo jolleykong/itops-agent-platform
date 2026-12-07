@@ -62,15 +62,21 @@ import {
 } from "lucide-react";
 
 export type NavItem = {
+  /** i18n key（默认名称）；label 有值时优先显示 label */
   name: string;
   href: string;
   icon: LucideIcon;
+  /** 用户在「系统设置 → 菜单布局」里自定义的名称 */
+  label?: string;
 };
 
 export type NavGroup = {
+  /** 稳定 key（默认也是 i18n key） */
   name: string;
   icon: LucideIcon;
   items: NavItem[];
+  /** 用户自定义的分组名称 */
+  label?: string;
 };
 
 /** 侧边栏导航分组配置 */

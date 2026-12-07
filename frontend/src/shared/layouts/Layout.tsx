@@ -73,7 +73,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import ChatWidget from '../../modules/ai/components/ChatWidget';
 import NotificationBell from '../../modules/notification/components/NotificationBell';
-import { navigationGroups } from '../../config/navigation';
+import { mergeMenuLayout, type MenuLayoutConfig } from '../../config/menuLayout';
 
 interface DockerStatus {
   local: { available: boolean; error?: string };
@@ -106,6 +106,22 @@ export default function Layout() {
     return dockerStatus ? !dockerStatus.hasUsableDocker : false;
   }, [dockerStatus, dockerStatusLoading, dockerBannerDismissed]);
 
+  /**
+   * 菜单布局（2026-12-07）：后端只存顺序/名称/分组，图标与路由仍来自
+   * navigationGroups。请求失败或未配置时 mergeMenuLayout 会回退到静态菜单。
+   */
+  const { data: menuConfig } = useQuery<MenuLayoutConfig | null>({
+    queryKey: ['navigation-layout'],
+    queryFn: async () => {
+      const { data } = await api.get('/settings/navigation');
+      const payload = (data as { data?: { config?: MenuLayoutConfig | null } })?.data
+        ?? (data as { config?: MenuLayoutConfig | null });
+      return payload?.config ?? null;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  const groups = useMemo(() => mergeMenuLayout(menuConfig), [menuConfig]);
+
   const toggleGroup = (groupName: string) => {
     const newExpanded = new Set(expandedGroups);
     if (newExpanded.has(groupName)) {
@@ -117,7 +133,7 @@ export default function Layout() {
   };
 
   const toggleAllGroups = () => {
-    const allNames = navigationGroups.map((g) => g.name);
+    const allNames = groups.map((g) => g.name);
     const allExpanded = allNames.every((n) => expandedGroups.has(n));
     if (allExpanded) {
       setExpandedGroups(new Set());
@@ -126,7 +142,7 @@ export default function Layout() {
     }
   };
 
-  const allExpanded = navigationGroups.every((g) => expandedGroups.has(g.name));
+  const allExpanded = groups.every((g) => expandedGroups.has(g.name));
 
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -242,7 +258,7 @@ export default function Layout() {
             )}
             {allExpanded ? t('app.collapseAll') : t('app.expandAll')}
           </button>
-          {navigationGroups.map((group) => (
+          {groups.map((group) => (
             <div key={group.name} className="space-y-0.5">
               <button
                 onClick={() => toggleGroup(group.name)}
@@ -254,7 +270,7 @@ export default function Layout() {
                 )}
               >
                 <group.icon className="w-3.5 h-3.5 flex-shrink-0" />
-                <span className="flex-1 text-left">{t(group.name)}</span>
+                <span className="flex-1 text-left">{group.label || t(group.name)}</span>
                 {expandedGroups.has(group.name) ? (
                   <ChevronDown className="w-3 h-3 flex-shrink-0" />
                 ) : (
@@ -271,7 +287,7 @@ export default function Layout() {
                 >
                   {group.items.map((item) => (
                     <NavLink
-                      key={item.name}
+                      key={item.href}
                       to={item.href}
                       end
                       className={({ isActive }) =>
@@ -286,7 +302,7 @@ export default function Layout() {
                       }
                     >
                       <item.icon className="w-3.5 h-3.5 group-hover:scale-110 transition-transform flex-shrink-0" />
-                      {t(item.name)}
+                      {item.label || t(item.name)}
                     </NavLink>
                   ))}
                 </div>

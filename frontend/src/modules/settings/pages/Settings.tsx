@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bell, Database, Shield, Brain, BookOpen, Network } from 'lucide-react';
+import { Bell, Database, Shield, Brain, BookOpen, Network, LayoutGrid } from 'lucide-react';
 import clsx from 'clsx';
 import ModelSettings from './settings/ModelSettings';
 import NotificationSettings from '../../notification/pages/NotificationSettings';
@@ -17,6 +17,7 @@ import SecuritySettings from './settings/SecuritySettings';
 import GeneralSettings from './settings/GeneralSettings';
 import QAnythingSettings from './settings/QAnythingSettings';
 import ITopSyncSettings from './settings/ITopSyncSettings';
+import MenuSettings from './settings/MenuSettings';
 
 interface TabDef {
   id: string;
@@ -42,6 +43,7 @@ export default function Settings() {
     { id: 'notifications', name: t('settings.monitoring'), icon: Bell },
     { id: 'database', name: t('settings.backup'), icon: Database },
     { id: 'itop', name: 'iTop CMDB', icon: Network },
+    { id: 'menu', name: '菜单布局', icon: LayoutGrid },
     { id: 'security', name: t('settings.security'), icon: Shield },
   ];
 
@@ -86,6 +88,7 @@ export default function Settings() {
               {activeTab === 'notifications' && <NotificationSettings />}
               {activeTab === 'database' && <BackupSettings />}
               {activeTab === 'itop' && <ITopSyncSettings />}
+              {activeTab === 'menu' && <MenuSettings />}
               {activeTab === 'security' && (
                 <div className="space-y-6">
                   <div>

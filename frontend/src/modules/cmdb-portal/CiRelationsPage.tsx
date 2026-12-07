@@ -135,6 +135,7 @@ function pageWindow(current: number, total: number): Array<number | '…'> {
 export default function CiRelationsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const qOrg = searchParams.get('org') ?? '';
   const qClass = searchParams.get('class') ?? '';
   const qOsFamily = searchParams.get('osFamily') ?? '';
   const qOsVersion = searchParams.get('osVersion') ?? '';
@@ -181,6 +182,7 @@ export default function CiRelationsPage() {
       const params: Record<string, string | number> = {};
       if (withDup) params.dup = 1;
       if (force) params.refresh = 1;
+      if (qOrg) params.org = qOrg;
       const res = await api.get('/dc/ci-relations', { params });
       const data = (res as unknown as { data?: RelGraph }).data ?? (res as unknown as RelGraph);
       setGraph(data ?? null);
@@ -190,7 +192,7 @@ export default function CiRelationsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [qOrg]);
 
   // 统计页下钻或本页表单都会改 URL，这里同步表单草稿与残渣开关。
   useEffect(() => {
@@ -223,12 +225,13 @@ export default function CiRelationsPage() {
     if (form.dup) params.set('dup', '1');
     if (form.multiSource) params.set('multiSource', '1');
     if (form.hasChildren) params.set('hasChildren', '1');
+    if (qOrg) params.set('org', qOrg);
     navigate(`/workbench?${params.toString()}`);
-  }, [form, navigate]);
+  }, [form, navigate, qOrg]);
 
   const resetForm = useCallback(() => {
-    navigate('/workbench?tab=relations');
-  }, [navigate]);
+    navigate(`/workbench?tab=relations${qOrg ? `&org=${encodeURIComponent(qOrg)}` : ''}`);
+  }, [navigate, qOrg]);
 
   /** 边索引：节点键 → 出边/入边（展开单点关系用，避免再请求后端） */
   const edgeIndex = useMemo(() => {

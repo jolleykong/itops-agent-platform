@@ -16,6 +16,33 @@ import { safeLog } from '../../../utils/sensitiveMask';
 const VALID_KEY = /^[a-zA-Z0-9_-]{1,100}$/;
 
 /**
+ * 菜单布局（2026-12-07）：只存「顺序 / 名称 / 所属分组」，不存图标与路由实现。
+ * 前端用 navigationGroups 做静态兜底，配置里缺失的项会自动补回，
+ * 避免以后新增菜单因为旧配置而“消失”。
+ */
+const MENU_LAYOUT_KEY = 'MENU_LAYOUT';
+
+function isMenuLayout(v: unknown): v is { groups: unknown[] } {
+  if (!v || typeof v !== 'object') return false;
+  const groups = (v as { groups?: unknown }).groups;
+  if (!Array.isArray(groups) || groups.length > 50) return false;
+  for (const g of groups) {
+    if (!g || typeof g !== 'object') return false;
+    const group = g as { key?: unknown; label?: unknown; items?: unknown };
+    if (typeof group.key !== 'string' || !group.key || group.key.length > 100) return false;
+    if (group.label != null && (typeof group.label !== 'string' || group.label.length > 50)) return false;
+    if (!Array.isArray(group.items) || group.items.length > 100) return false;
+    for (const item of group.items) {
+      if (!item || typeof item !== 'object') return false;
+      const it = item as { href?: unknown; label?: unknown };
+      if (typeof it.href !== 'string' || !it.href.startsWith('/') || it.href.length > 200) return false;
+      if (it.label != null && (typeof it.label !== 'string' || it.label.length > 50)) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * 根据当前配置确定首选 AI 模型（优先级：local > doubao > openai）
  */
 function determineConfiguredModel(): string | null {
@@ -59,6 +86,27 @@ export const settingsCrudService = {
       obj[s.key] = s.value ?? '';
     });
     return obj;
+  },
+
+  /** 读取菜单布局配置；损坏或不存在时返回 null（前端回退到静态菜单） */
+  getMenuLayout(): unknown | null {
+    const raw = settingsRepository.getValue(MENU_LAYOUT_KEY);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return isMenuLayout(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /** 保存菜单布局；结构不合法直接拒绝，避免把侧边栏搞坏 */
+  saveMenuLayout(input: unknown): { success: boolean; error?: string } {
+    if (!isMenuLayout(input)) {
+      return { success: false, error: '菜单布局结构不合法' };
+    }
+    settingsRepository.upsert(MENU_LAYOUT_KEY, JSON.stringify(input));
+    return { success: true };
   },
 
   /**

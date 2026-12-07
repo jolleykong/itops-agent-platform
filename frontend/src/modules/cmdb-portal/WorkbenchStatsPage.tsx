@@ -14,7 +14,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Alert, Button, Card, Col, Empty, Progress, Row, Spin, Statistic, Tabs, Tag,
+  Alert, Button, Card, Col, Empty, Progress, Row, Select, Spin, Statistic, Tabs, Tag,
 } from 'antd';
 import {
   Activity, BarChart3, Boxes, Cpu, Database, GitBranch, HardDrive, Layers, Network, RefreshCw,
@@ -54,6 +54,7 @@ interface RelSummary {
 
 interface ResourceStats {
   generatedAt: string;
+  scope?: { mode: 'all' | 'org'; orgId?: string };
   source: { itop: boolean; zabbix: boolean; cached: boolean };
   totals: {
     ci: number;
@@ -198,6 +199,12 @@ function SourceTag({ stats }: { stats: ResourceStats }) {
 
 type WorkbenchTab = 'stats' | 'relations' | 'topology';
 
+interface TenantOption {
+  id: string;
+  name: string;
+  count: number;
+}
+
 /** `CentOS 7` / `Windows server 2012` / `Linux（版本未采集）` → family + version */
 function splitOsVersion(name: string, families: string[]): { family?: string; version?: string } {
   const missing = '（版本未采集）';
@@ -230,6 +237,7 @@ const GRAPH_CLASSES = new Set([
 export default function WorkbenchStatsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const orgParam = searchParams.get('org') ?? '';
   const rawTab = searchParams.get('tab');
   const tab: WorkbenchTab = rawTab === 'relations'
     ? 'relations'
@@ -242,14 +250,17 @@ export default function WorkbenchStatsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showGaps, setShowGaps] = useState(true);
+  const [tenants, setTenants] = useState<TenantOption[]>([]);
+  const [tenantsLoading, setTenantsLoading] = useState(false);
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
     setError(null);
+    const scope = orgParam ? { org: orgParam } : {};
     try {
       const [statsRes, relRes] = await Promise.all([
-        api.get('/dc/resource-stats', { params: refresh ? { refresh: 1 } : undefined }),
-        api.get('/dc/ci-relations', { params: { summary: 1, ...(refresh ? { refresh: 1 } : {}) } }),
+        api.get('/dc/resource-stats', { params: { ...(refresh ? { refresh: 1 } : {}), ...scope } }),
+        api.get('/dc/ci-relations', { params: { summary: 1, ...(refresh ? { refresh: 1 } : {}), ...scope } }),
       ]);
       const data = (statsRes as unknown as { data?: ResourceStats }).data ?? (statsRes as unknown as ResourceStats);
       setStats(data ?? null);
@@ -260,17 +271,42 @@ export default function WorkbenchStatsPage() {
     } finally {
       setLoading(false);
     }
+  }, [orgParam]);
+
+  // 租户选项：iTop Organization（有资源的组织）
+  useEffect(() => {
+    let alive = true;
+    setTenantsLoading(true);
+    void (async () => {
+      try {
+        const res = await api.get('/dc/tenants');
+        const payload = (res as unknown as { data?: { tenants?: TenantOption[] } }).data
+          ?? (res as unknown as { tenants?: TenantOption[] });
+        if (alive) setTenants(payload?.tenants ?? []);
+      } catch {
+        if (alive) setTenants([]);
+      } finally {
+        if (alive) setTenantsLoading(false);
+      }
+    })();
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
-    if (tab === 'stats' && !stats) void load(false);
-  }, [tab, stats, load]);
+    if (tab === 'stats') void load(false);
+  }, [tab, load]);
+
+  // 切租户时先清掉旧视图，避免短暂显示上一个租户的数字
+  useEffect(() => {
+    setStats(null);
+    setRelSummary(null);
+  }, [orgParam]);
 
   const changeTab = useCallback((v: string) => {
-    if (v === 'relations') navigate('/workbench?tab=relations');
-    else if (v === 'topology') navigate('/workbench?tab=topology');
-    else navigate('/workbench?tab=stats');
-  }, [navigate]);
+    const q = new URLSearchParams({ tab: v === 'relations' ? 'relations' : v === 'topology' ? 'topology' : 'stats' });
+    if (orgParam) q.set('org', orgParam);
+    navigate(`/workbench?${q.toString()}`);
+  }, [navigate, orgParam]);
 
   /** 从统计条目下钻到「CI 关系明细」，带上过滤条件（URL 可收藏/分享） */
   const openRelations = useCallback((params: Record<string, string | number | undefined>, title?: string) => {
@@ -279,8 +315,17 @@ export default function WorkbenchStatsPage() {
       if (v !== undefined && v !== '') q.set(k, String(v));
     }
     if (title) q.set('title', title);
+    if (orgParam) q.set('org', orgParam);
     navigate(`/workbench?${q.toString()}`);
-  }, [navigate]);
+  }, [navigate, orgParam]);
+
+  const changeTenant = useCallback((value: string) => {
+    const q = new URLSearchParams(searchParams);
+    if (value === '__all__') q.delete('org');
+    else q.set('org', value);
+    q.set('tab', tab);
+    navigate(`/workbench?${q.toString()}`);
+  }, [navigate, searchParams, tab]);
 
   const vmParts = useMemo(() => {
     const p = stats?.power.virtualMachines;
@@ -309,6 +354,11 @@ export default function WorkbenchStatsPage() {
     : null;
   const recursiveSources = relStats?.byAxis?.children ?? 0;
   const osFamilies = stats?.os.families.map(f => f.name).filter(n => n !== '未采集') ?? [];
+  const selectedTenant = tenants.find((t) => t.id === orgParam);
+  const tenantOptions = [
+    { value: '__all__', label: '全体（管理视角）' },
+    ...tenants.map((t) => ({ value: t.id, label: `${t.name}（${t.count}）` })),
+  ];
 
   return (
     <div className="p-4 md:p-6 max-w-[1800px] mx-auto">
@@ -318,6 +368,29 @@ export default function WorkbenchStatsPage() {
           <h1 className="text-xl font-semibold text-text-primary flex items-center gap-2">
             <Layers size={20} className="text-blue-500" /> 资源工作台
           </h1>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {tab !== 'topology' ? (
+              <>
+                <span className="text-xs text-text-tertiary">租户视图</span>
+                <Select
+                  size="small"
+                  style={{ minWidth: 220 }}
+                  value={orgParam || '__all__'}
+                  options={tenantOptions}
+                  loading={tenantsLoading}
+                  onChange={changeTenant}
+                  title="租户维度取 iTop Organization；选择「全体」为管理视角"
+                />
+                {orgParam && (
+                  <Tag color="blue">
+                    仅看：{selectedTenant?.name ?? `Organization #${orgParam}`}
+                  </Tag>
+                )}
+              </>
+            ) : (
+              <Tag>CMDB 看板内按企业 / 机房筛选</Tag>
+            )}
+          </div>
           <p className="text-sm text-text-secondary mt-1">
             资源类型、运行状态、操作系统与内核、网络与存储的全局统计
           </p>

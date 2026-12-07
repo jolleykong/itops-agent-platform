@@ -211,12 +211,18 @@ interface RawCi {
 }
 
 /** 按类批量拉 iTop 全量对象（失败静默跳过该类，不拖垮整图） */
-async function fetchAllCi(): Promise<RawCi[]> {
+async function fetchAllCi(org?: string): Promise<RawCi[]> {
   const out: RawCi[] = [];
   for (const cls of GRAPH_CLASSES) {
     try {
+      // 租户视图按 iTop Organization 过滤。LogicalVolume 不是 FunctionalCI，
+      // 没有 org_id，下面按所属存储系统归属；Location 是共享站点，保留。
+      const withOrg = cls !== 'LogicalVolume';
+      const fields = withOrg
+        ? `${fieldsForClass(cls)},org_id`
+        : fieldsForClass(cls);
       const res = await itopClient.getObjects<Record<string, unknown>>(
-        cls, `SELECT ${cls}`, fieldsForClass(cls),
+        cls, `SELECT ${cls}`, fields,
       );
       if (!res.success || !res.data) {
         logger.warn(`ciRelationGraph: 拉取 ${cls} 失败 ${res.error ?? ''}`);
@@ -243,7 +249,21 @@ async function fetchAllCi(): Promise<RawCi[]> {
       logger.warn(`ciRelationGraph: 拉取 ${cls} 异常 ${(err as Error).message}`);
     }
   }
-  return out;
+  if (!org) return out;
+  const storageIds = new Set(
+    out
+      .filter(r => r.class === 'StorageSystem' && fieldStr(r.fields, 'org_id') === org)
+      .map(r => r.id)
+      .filter((id): id is number => id != null),
+  );
+  return out.filter(r => {
+    if (r.class === 'Location') return true;
+    if (r.class === 'LogicalVolume') {
+      const sid = fieldNum(r.fields, 'storagesystem_id');
+      return sid > 0 && storageIds.has(sid);
+    }
+    return fieldStr(r.fields, 'org_id') === org;
+  });
 }
 
 export function nodeKey(cls: string, name: string): string {
@@ -254,14 +274,16 @@ export function nodeKey(cls: string, name: string): string {
 interface GraphCache {
   at: number;
   dup: boolean;
+  org: string;
   graph: RelGraph;
 }
-let cache: GraphCache | null = null;
+/** 全体 + 每个租户各一份，避免切租户时互相覆盖 */
+const cache = new Map<string, GraphCache>();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 /** 清空缓存（治理动作后可主动失效） */
 export function invalidateRelationGraph(): void {
-  cache = null;
+  cache.clear();
 }
 
 // ============================================================
@@ -357,11 +379,19 @@ async function fetchAppServiceUses(): Promise<AppServiceUse[]> {
  * @param includeDup 是否包含 __DUP_* / 弃用状态对象（默认剔除，仅统计里计数）
  * @param force      跳过缓存强制重建
  */
-export async function buildRelationGraph(includeDup = false, force = false): Promise<RelGraph> {
-  if (!force && cache && cache.dup === includeDup && Date.now() - cache.at < CACHE_TTL_MS) {
-    return cache.graph;
+export async function buildRelationGraph(
+  includeDup = false,
+  force = false,
+  orgId?: string,
+): Promise<RelGraph> {
+  const org = (orgId ?? '').trim();
+  const cacheKey = org ? `org:${org}` : 'all';
+  const hit = cache.get(cacheKey);
+  if (!force && hit && hit.dup === includeDup && hit.org === org
+      && Date.now() - hit.at < CACHE_TTL_MS) {
+    return hit.graph;
   }
-  const raw = await fetchAllCi();
+  const raw = await fetchAllCi(org || undefined);
 
   // ── 索引 ──
   /** 名称 → 节点键（友好名降级解析用） */
@@ -834,13 +864,17 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
     networkRoots,
     gaps,
   };
-  cache = { at: Date.now(), dup: includeDup, graph: result };
+  cache.set(cacheKey, { at: Date.now(), dup: includeDup, org, graph: result });
   return result;
 }
 
 /** 极简模式：只返回统计与孤立样例（供看板首屏，避免传全量节点） */
-export async function buildRelationSummary(includeDup = false, force = false) {
-  const g = await buildRelationGraph(includeDup, force);
+export async function buildRelationSummary(
+  includeDup = false,
+  force = false,
+  orgId?: string,
+) {
+  const g = await buildRelationGraph(includeDup, force, orgId);
   return {
     generatedAt: g.generatedAt,
     stats: g.stats,

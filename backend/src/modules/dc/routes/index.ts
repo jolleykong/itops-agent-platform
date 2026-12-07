@@ -16,6 +16,7 @@ import ciChainRouter from './ciChain';
 import ciRelationsRouter from './ciRelations';
 import resourceStatsRouter from './resourceStats';
 import hierarchyRouter from './hierarchy';
+import tenantsRouter from './tenants';
 
 const router = Router();
 
@@ -38,6 +39,8 @@ router.use('/ci-chain', ciChainRouter);
 router.use('/ci-relations', ciRelationsRouter);
 // 资源工作台统计（2026-12-07）：物理机/虚拟机/数据库/存储/网络/OS/内核
 router.use('/resource-stats', resourceStatsRouter);
+// 资源工作台租户选项（2026-12-07）：iTop Organization 维度
+router.use('/tenants', tenantsRouter);
 // CMDB 看板三级导航：企业 → 机房 → 机柜
 router.use('/hierarchy', hierarchyRouter);
 
