@@ -76,21 +76,34 @@ export type NavGroup = {
 /** 侧边栏导航分组配置 */
 export const navigationGroups: NavGroup[] = [
   {
-    // 2026-11-27：「首页」更名「看板」，作为驾驶舱/看板聚合入口；
-    // 机房看板自数据中心组移入；新增 4 个 CIO 驾驶舱大屏（cmdb-portal 模块 demo）。
+    // 2026-12-07：「看板」更名「运维看板」；CMDB看板移回「数据看板」组；
+    // 作为驾驶舱/看板聚合入口；新增 4 个 CIO 驾驶舱大屏（cmdb-portal 模块 demo）。
     name: "nav.home",
     icon: Home,
     items: [
       { name: "nav.dashboard", href: "/dashboard", icon: LayoutDashboard },
       { name: "nav.bigScreen", href: "/big-screen", icon: Monitor },
       { name: "nav.dcRoom3D", href: "/data-room", icon: Monitor },
-      // 2026-12-04：CMDB看板自「数据中心」组移入 —— 机房看板看"物理位置"，
-      // CMDB看板看"关系与层级"，同属看板语义，不该藏在数据中心的功能页里。
-      { name: "nav.cmdbTopology", href: "/cmdb-topology", icon: GitBranch },
       { name: "nav.screenResource", href: "/screens/resource", icon: Gauge },
       { name: "nav.screenCostCapacity", href: "/screens/cost-capacity", icon: DollarSign },
       { name: "nav.screenServiceRisk", href: "/screens/service-risk", icon: Activity },
       { name: "nav.screenCompliance", href: "/screens/compliance", icon: ShieldCheck },
+    ],
+  },
+  {
+    // 2026-12-07：「数据中心」更名「数据看板」，提升到第二位（「运维看板」之下）；
+    // CMDB看板从「运维看板」组移回此处，紧跟「数据中心管理」。
+    name: "nav.dataCenter",
+    icon: Building2,
+    items: [
+      { name: "nav.dcInfrastructure", href: "/dc-manage", icon: LayoutGrid },
+      { name: "nav.cmdbTopology", href: "/cmdb-topology", icon: GitBranch },
+      { name: "nav.workbench", href: "/workbench", icon: LayoutDashboard },
+      { name: "nav.topoCanvas", href: "/topo-canvas", icon: Waypoints },
+      { name: "nav.ipamConsole", href: "/ipam", icon: Network },
+      { name: "nav.impactAnalysis", href: "/impact-analysis", icon: Zap },
+      { name: "nav.ciDetail", href: "/ci-detail", icon: Search },
+      { name: "nav.opsObjects", href: "/ops-objects", icon: ListChecks },
     ],
   },
   {
@@ -137,21 +150,6 @@ export const navigationGroups: NavGroup[] = [
       { name: "nav.kubernetes", href: "/kubernetes", icon: Container },
       { name: "nav.costAnalysis", href: "/cost-analysis", icon: DollarSign },
       { name: "nav.autoScale", href: "/auto-scale", icon: TrendingUp },
-    ],
-  },
-  {
-    name: "nav.dataCenter",
-    icon: Building2,
-    items: [
-      { name: "nav.dcInfrastructure", href: "/dc-manage", icon: LayoutGrid },
-      // 2026-12-04：CMDB看板移至「看板」组（与机房看板并列，两者都是"看"的入口）；
-      // 这里只留真正要动手的功能页（资源工作台/拓扑画布/IPAM/影响分析/CI 详情/运维对象）。
-      { name: "nav.workbench", href: "/workbench", icon: LayoutDashboard },
-      { name: "nav.topoCanvas", href: "/topo-canvas", icon: Waypoints },
-      { name: "nav.ipamConsole", href: "/ipam", icon: Network },
-      { name: "nav.impactAnalysis", href: "/impact-analysis", icon: Zap },
-      { name: "nav.ciDetail", href: "/ci-detail", icon: Search },
-      { name: "nav.opsObjects", href: "/ops-objects", icon: ListChecks },
     ],
   },
   {

@@ -10,7 +10,7 @@
     "lightMode": "切换浅色模式"
   },
   "nav": {
-    "home": "看板",
+    "home": "运维看板",
     "dashboard": "仪表盘",
     "bigScreen": "监控大屏",
     "zabbixQuery": "Zabbix 查询",
@@ -78,7 +78,7 @@
     "terminal": "终端",
     "remoteDesktop": "远程桌面",
     "frontendTests": "前端测试",
-    "dataCenter": "数据中心",
+    "dataCenter": "数据看板",
     "autoExecution": "自动化执行",
     "alertsAI": "告警与AI分析",
     "autoRemediation": "自动修复/自愈",
