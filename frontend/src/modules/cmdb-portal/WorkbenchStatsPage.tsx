@@ -14,10 +14,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Alert, Button, Card, Col, Empty, Progress, Row, Segmented, Spin, Statistic, Tag,
+  Alert, Button, Card, Col, Empty, Progress, Row, Spin, Statistic, Tabs, Tag,
 } from 'antd';
 import {
-  Activity, Boxes, Cpu, Database, GitBranch, HardDrive, Layers, Network, RefreshCw,
+  Activity, BarChart3, Boxes, Cpu, Database, GitBranch, HardDrive, Layers, Network, RefreshCw,
   Server, ShieldCheck, Waves,
 } from 'lucide-react';
 import api from '../../lib/api';
@@ -316,14 +316,6 @@ export default function WorkbenchStatsPage() {
           {stats && <div className="mt-2"><SourceTag stats={stats} /></div>}
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Segmented
-            value={tab}
-            onChange={v => changeTab(String(v))}
-            options={[
-              { label: '资源统计', value: 'stats' },
-              { label: 'CI 关系明细', value: 'relations' },
-            ]}
-          />
           <Button
             icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
             onClick={() => void load(true)}
@@ -333,6 +325,16 @@ export default function WorkbenchStatsPage() {
           </Button>
         </div>
       </div>
+
+      <Tabs
+        activeKey={tab}
+        onChange={changeTab}
+        className="dc-tabs"
+        items={[
+          { key: 'stats', label: <span><BarChart3 size={14} className="inline mr-1" />资源统计</span> },
+          { key: 'relations', label: <span><GitBranch size={14} className="inline mr-1" />CI 关系明细</span> },
+        ]}
+      />
 
       {tab === 'relations' && <CiRelationsPage />}
 

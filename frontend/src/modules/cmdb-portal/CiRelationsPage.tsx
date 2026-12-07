@@ -11,6 +11,8 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Button, Checkbox, Input, Select } from 'antd';
+import { Search } from 'lucide-react';
 import api from '../../lib/api';
 import CiTopologyCanvas from './CiTopologyCanvas';
 
@@ -148,6 +150,13 @@ export default function CiRelationsPage() {
   const [keyword, setKeyword] = useState(qKeyword);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
+  /** 查询表单草稿：点「查询」才写入 URL，避免每敲一个字都刷新 */
+  const [form, setForm] = useState({
+    keyword: qKeyword, cls: qClass, osFamily: qOsFamily, osVersion: qOsVersion,
+    dbTopology: qDbTopology, brand: qBrand, powerState: qPowerState, status: qStatus,
+    host: qHost, isolated: qIsolated, dup: qDup, multiSource: qMulti,
+    hasChildren: qHasChildren,
+  });
 
   /** 残渣筛选必须把残渣装进图里，否则过滤出来永远是 0 */
   const effectiveDup = includeDup || qDup;
@@ -177,8 +186,35 @@ export default function CiRelationsPage() {
     if (qDup) setIncludeDup(true);
     if (hasQuery) setTab('detail');
     setPage(0);
+    setForm({
+      keyword: qKeyword, cls: qClass, osFamily: qOsFamily, osVersion: qOsVersion,
+      dbTopology: qDbTopology, brand: qBrand, powerState: qPowerState, status: qStatus,
+      host: qHost, isolated: qIsolated, dup: qDup, multiSource: qMulti,
+      hasChildren: qHasChildren,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey]);
+
+  /** 把表单条件写入 URL（页面唯一真值，可收藏/分享） */
+  const applyForm = useCallback(() => {
+    const params = new URLSearchParams({ tab: 'relations' });
+    const pairs: Array<[string, string]> = [
+      ['keyword', form.keyword], ['class', form.cls],
+      ['osFamily', form.osFamily], ['osVersion', form.osVersion],
+      ['dbTopology', form.dbTopology], ['brand', form.brand],
+      ['powerState', form.powerState], ['status', form.status], ['host', form.host],
+    ];
+    for (const [k, v] of pairs) if (v) params.set(k, v);
+    if (form.isolated) params.set('isolated', '1');
+    if (form.dup) params.set('dup', '1');
+    if (form.multiSource) params.set('multiSource', '1');
+    if (form.hasChildren) params.set('hasChildren', '1');
+    navigate(`/workbench?${params.toString()}`);
+  }, [form, navigate]);
+
+  const resetForm = useCallback(() => {
+    navigate('/workbench?tab=relations');
+  }, [navigate]);
 
   useEffect(() => { void load(effectiveDup); }, [load, effectiveDup]);
 
@@ -290,6 +326,37 @@ export default function CiRelationsPage() {
   const { stats } = graph;
   const pct = (n: number) => (stats.total ? Math.round((n / stats.total) * 1000) / 10 : 0);
 
+  const uniq = (arr: string[]) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  const classOptions = Object.keys(stats.byClass)
+    .sort((a, b) => (stats.byClass[b] ?? 0) - (stats.byClass[a] ?? 0))
+    .map(c => ({ value: c, label: CLASS_LABEL[c] ?? c }));
+  const osFamilyOptions = uniq(graph.nodes.map(n => n.osFamily ?? '')).map(v => ({ value: v, label: v }));
+  const osVersionOptions = uniq(
+    graph.nodes.filter(n => n.osFamily === form.osFamily).map(n => n.osVersion ?? ''),
+  ).map(v => ({ value: v, label: v }));
+  const brandOptions = uniq(graph.nodes.map(n => n.brand ?? '')).map(v => ({ value: v, label: v }));
+  const hostOptions = uniq(graph.nodes.filter(n => n.class === 'Hypervisor').map(n => n.name))
+    .map(v => ({ value: v, label: v }));
+  const dbTopologyOptions = [
+    { value: 'rac-member', label: 'RAC 成员' },
+    { value: 'standalone', label: '独立实例' },
+    { value: 'local-only', label: '本地单点' },
+    { value: 'unknown', label: '未归类' },
+  ];
+  const powerStateOptions = [
+    { value: 'running', label: '运行中' },
+    { value: 'stopped', label: '已关机' },
+    { value: 'suspended', label: '挂起' },
+    { value: 'unknown', label: '未知' },
+  ];
+  const statusOptions = [
+    { value: 'production', label: '在用（production）' },
+    { value: 'stock', label: '库存（stock）' },
+    { value: 'implementation', label: '实施中（implementation）' },
+    { value: 'obsolete', label: '已退役（obsolete）' },
+    { value: '未设置', label: '未设置' },
+  ];
+
   const queryChips: Array<{ label: string; value: string }> = [];
   if (qClass) queryChips.push({ label: '类型', value: CLASS_LABEL[qClass] ?? qClass });
   if (qOsFamily) queryChips.push({ label: 'OS 发行版', value: qOsFamily });
@@ -354,6 +421,48 @@ export default function CiRelationsPage() {
         </div>
       )}
 
+      {/* 多条件查询（2026-12-07）：页面自身可独立查询，不再只能从资源统计点进来 */}
+      <div style={{ marginBottom: 12, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+          <Input
+            allowClear
+            prefix={<Search size={13} />}
+            placeholder="名称 / IP 关键字"
+            value={form.keyword}
+            onChange={e => setForm(f => ({ ...f, keyword: e.target.value }))}
+            onPressEnter={applyForm}
+          />
+          <Select allowClear showSearch placeholder="CI 类型" value={form.cls || undefined}
+            onChange={v => setForm(f => ({ ...f, cls: v ?? '' }))} options={classOptions} />
+          <Select allowClear showSearch placeholder="OS 发行版" value={form.osFamily || undefined}
+            onChange={v => setForm(f => ({ ...f, osFamily: v ?? '', osVersion: '' }))} options={osFamilyOptions} />
+          <Select allowClear disabled={!form.osFamily}
+            placeholder={form.osFamily ? 'OS 版本' : '先选 OS 发行版'}
+            value={form.osVersion || undefined}
+            onChange={v => setForm(f => ({ ...f, osVersion: v ?? '' }))} options={osVersionOptions} />
+          <Select allowClear placeholder="数据库形态" value={form.dbTopology || undefined}
+            onChange={v => setForm(f => ({ ...f, dbTopology: v ?? '' }))} options={dbTopologyOptions} />
+          <Select allowClear showSearch placeholder="厂商" value={form.brand || undefined}
+            onChange={v => setForm(f => ({ ...f, brand: v ?? '' }))} options={brandOptions} />
+          <Select allowClear placeholder="电源状态（虚拟机）" value={form.powerState || undefined}
+            onChange={v => setForm(f => ({ ...f, powerState: v ?? '' }))} options={powerStateOptions} />
+          <Select allowClear placeholder="生命周期（物理机）" value={form.status || undefined}
+            onChange={v => setForm(f => ({ ...f, status: v ?? '' }))} options={statusOptions} />
+          <Select allowClear showSearch placeholder="虚拟化宿主" value={form.host || undefined}
+            onChange={v => setForm(f => ({ ...f, host: v ?? '' }))} options={hostOptions} />
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, marginTop: 10 }}>
+          <Checkbox checked={form.isolated} onChange={e => setForm(f => ({ ...f, isolated: e.target.checked }))}>仅孤立对象</Checkbox>
+          <Checkbox checked={form.dup} onChange={e => setForm(f => ({ ...f, dup: e.target.checked }))}>仅同步残渣</Checkbox>
+          <Checkbox checked={form.multiSource} onChange={e => setForm(f => ({ ...f, multiSource: e.target.checked }))}>多源观测机器</Checkbox>
+          <Checkbox checked={form.hasChildren} onChange={e => setForm(f => ({ ...f, hasChildren: e.target.checked }))}>有下级可递归</Checkbox>
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+            <Button type="primary" onClick={applyForm}>查询</Button>
+            <Button onClick={resetForm}>重置</Button>
+          </div>
+        </div>
+      </div>
+
       <div className="workspace">
         <div className="ws-head">
           <div>
@@ -363,27 +472,19 @@ export default function CiRelationsPage() {
               　·　关系边 {graph.edges.length.toLocaleString()} 条　·　孤立 {stats.isolated.toLocaleString()} 项
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <input
-              className="search"
-              placeholder="搜索名称 / IP"
-              value={keyword}
-              onChange={e => { setKeyword(e.target.value); setPage(0); }}
-            />
-          </div>
         </div>
 
         <div className="ws-body">
           <div className="sidebar">
             <div className="grp-t">对象类型</div>
-            <a className={clsFilter === '' ? 'on' : ''} onClick={() => { setClsFilter(''); setPage(0); }}>
+            <a className={clsFilter === '' ? 'on' : ''} onClick={() => { setClsFilter(''); setForm(f => ({ ...f, cls: '' })); setPage(0); }}>
               全部对象（{stats.total}）
             </a>
             {clsList.map(c => (
               <a
                 key={c}
                 className={clsFilter === c ? 'on' : ''}
-                onClick={() => { setClsFilter(c); setPage(0); }}
+                onClick={() => { setClsFilter(c); setForm(f => ({ ...f, cls: c })); setPage(0); }}
               >
                 {CLASS_LABEL[c] ?? c}（{stats.byClass[c]}）
               </a>
@@ -391,7 +492,7 @@ export default function CiRelationsPage() {
             {stats.osNodes > 0 && (
               <a
                 className={clsFilter === 'OsHost' ? 'on' : ''}
-                onClick={() => { setClsFilter('OsHost'); setPage(0); }}
+                onClick={() => { setClsFilter('OsHost'); setForm(f => ({ ...f, cls: 'OsHost' })); setPage(0); }}
               >
                 {CLASS_LABEL.OsHost}（{stats.osNodes}）
               </a>
