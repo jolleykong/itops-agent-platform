@@ -786,7 +786,7 @@ export async function buildResourceStats(
   if (zabbixConfigured && monitored < cleanServers.length) {
     gaps.push(`物理机与 Zabbix 监控主机匹配 ${monitored}/${cleanServers.length}，未匹配的按 iTop 生命周期兜底判定。`);
   }
-  if (volumes.length > 0 && volumeMounts.length === 0) {
+  if (cleanVolumes.length > 0 && volumeMounts.length === 0) {
     gaps.push('存储卷 → 主机挂载关系未采集（lnkServerToVolume=0），存储轴只能到「存储系统 ← 卷」。');
   }
   if (dbServers.length > 0 && dbTopology.some(t => t.name === '未归类' && t.count > 0)) {
