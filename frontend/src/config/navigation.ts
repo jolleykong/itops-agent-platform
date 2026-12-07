@@ -97,7 +97,6 @@ export const navigationGroups: NavGroup[] = [
     icon: Building2,
     items: [
       { name: "nav.dcInfrastructure", href: "/dc-manage", icon: LayoutGrid },
-      { name: "nav.cmdbTopology", href: "/cmdb-topology", icon: GitBranch },
       { name: "nav.workbench", href: "/workbench", icon: LayoutDashboard },
       { name: "nav.topoCanvas", href: "/topo-canvas", icon: Waypoints },
       { name: "nav.ipamConsole", href: "/ipam", icon: Network },

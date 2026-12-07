@@ -74,7 +74,7 @@ const TOPO_META: Record<string, { label: string; color: string; bg: string }> = 
 
 type Tab = 'topology' | 'db' | 'overview';
 
-export default function CmdbTopology() {
+export default function CmdbTopology({ embedded = false }: { embedded?: boolean }) {
   const [graph, setGraph] = useState<RelGraph | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -253,8 +253,8 @@ export default function CmdbTopology() {
 
   if (loading) {
     return (
-      <div className="p-6 max-w-4xl mx-auto">
-        <h1 className="text-2xl font-bold text-text-primary mb-2">CMDB看板</h1>
+      <div className={embedded ? '' : 'p-6 max-w-4xl mx-auto'}>
+        {!embedded && <h1 className="text-2xl font-bold text-text-primary mb-2">CMDB看板</h1>}
         <p className="text-text-secondary text-sm">正在从 iTop 构建全量 CI 关系图…（首次约 5–8 秒）</p>
       </div>
     );
@@ -262,8 +262,8 @@ export default function CmdbTopology() {
 
   if (error || !graph) {
     return (
-      <div className="p-6 max-w-4xl mx-auto">
-        <h1 className="text-2xl font-bold text-text-primary mb-2">CMDB看板</h1>
+      <div className={embedded ? '' : 'p-6 max-w-4xl mx-auto'}>
+        {!embedded && <h1 className="text-2xl font-bold text-text-primary mb-2">CMDB看板</h1>}
         <p className="text-red-500 text-sm mb-3">加载失败：{error ?? '无数据'}</p>
         <button className="px-3 py-1.5 text-sm rounded border border-border" onClick={() => void load(true)}>重试</button>
       </div>
@@ -276,10 +276,10 @@ export default function CmdbTopology() {
     : 100;
 
   return (
-    <div className="p-5 max-w-[1800px] mx-auto">
+    <div className={embedded ? '' : 'p-5 max-w-[1800px] mx-auto'}>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary mb-1">CMDB看板</h1>
+          {!embedded && <h1 className="text-2xl font-bold text-text-primary mb-1">CMDB看板</h1>}
           <p className="text-[12.5px] text-text-secondary">
             多维度 CI 关系拓扑 · 全量 {s.total.toLocaleString()} 项 CI /{' '}
             {graph.edges.length.toLocaleString()} 条关系
@@ -288,13 +288,13 @@ export default function CmdbTopology() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'topology' ? 'border-cyan-500 text-cyan-600 bg-cyan-500/5' : 'border-border text-text-secondary'}`}
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'topology' ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'}`}
             onClick={() => setTab('topology')}
           >
             多维度拓扑
           </button>
           <button
-            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'db' ? 'border-cyan-500 text-cyan-600 bg-cyan-500/5' : 'border-border text-text-secondary'}`}
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'db' ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'}`}
             onClick={() => setTab('db')}
             title="数据库属于服务链，入口独立于机柜（物理链因宿主缺机柜归属而看不到 DB 层）"
           >
@@ -306,7 +306,7 @@ export default function CmdbTopology() {
             )}
           </button>
           <button
-            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'overview' ? 'border-cyan-500 text-cyan-600 bg-cyan-500/5' : 'border-border text-text-secondary'}`}
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'overview' ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'}`}
             onClick={() => setTab('overview')}
           >
             概览统计
@@ -389,7 +389,7 @@ export default function CmdbTopology() {
             </div>
           )}
 
-          <div className="mb-3 rounded-lg border border-dashed border-cyan-500/30 bg-cyan-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
+          <div className="mb-3 rounded-lg border border-dashed border-blue-500/30 bg-blue-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
             <b>树状展开</b>：中心 CI 在左，六条关系轴（宿主 / 网络 / 存储 / 数据库 / 位置 / 运行层）
             按层向右生长，同轴相邻、连线正交不交叉。单击节点看右侧<b>平级列表</b>（含被树折叠的全部关系），
             双击把它挪到中心重新展开。上方选「企业 + 机房」后，画布以该机房为根，
@@ -454,10 +454,10 @@ export default function CmdbTopology() {
               </thead>
               <tbody>
                 {dbView.clusters.map(c => (
-                  <tr key={c.key} className="border-b border-border/50 hover:bg-cyan-500/5">
+                  <tr key={c.key} className="border-b border-border/50 hover:bg-blue-500/5">
                     <td className="px-3 py-1.5">
                       <button
-                        className="text-cyan-600 hover:underline"
+                        className="text-blue-600 hover:underline"
                         onClick={() => { setCenterKey(c.key); setTab('topology'); }}
                       >
                         {c.name}
@@ -474,7 +474,7 @@ export default function CmdbTopology() {
                     </td>
                     <td className="px-3 py-1.5 text-right">
                       <button
-                        className="px-2 py-0.5 rounded border border-border text-[11.5px] text-text-secondary hover:border-cyan-500 hover:text-cyan-600"
+                        className="px-2 py-0.5 rounded border border-border text-[11.5px] text-text-secondary hover:border-blue-500 hover:text-blue-600"
                         onClick={() => { setCenterKey(c.key); setTab('topology'); }}
                       >
                         展开
@@ -516,7 +516,7 @@ export default function CmdbTopology() {
                     <td className="px-3 py-1.5">
                       {g.hostKey ? (
                         <button
-                          className="text-cyan-600 hover:underline text-left"
+                          className="text-blue-600 hover:underline text-left"
                           onClick={() => { setCenterKey(g.hostKey); setTab('topology'); }}
                         >
                           {g.hostName}
@@ -537,7 +537,7 @@ export default function CmdbTopology() {
                           return (
                             <button
                               key={m.key}
-                              className="px-1.5 py-0.5 rounded border border-border hover:border-cyan-500 text-[11.5px] text-text-primary"
+                              className="px-1.5 py-0.5 rounded border border-border hover:border-blue-500 text-[11.5px] text-text-primary"
                               onClick={() => { setCenterKey(m.key); setTab('topology'); }}
                               title={m.ip ? `${m.name} · ${m.ip}` : m.name}
                             >
@@ -566,7 +566,7 @@ export default function CmdbTopology() {
             </table>
           </div>
 
-          <div className="mt-3 rounded-lg border border-dashed border-cyan-500/30 bg-cyan-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
+          <div className="mt-3 rounded-lg border border-dashed border-blue-500/30 bg-blue-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
             数据库是<b>服务链</b>：集群（共享监听入口）→ 实例 → 宿主。它不占机柜容量，
             也不该靠位置链来找。位置链（机房 → 机柜 → 设备）只表达物理归属，
             两者在宿主处交汇。
@@ -604,7 +604,7 @@ export default function CmdbTopology() {
                         <td className="py-1 text-text-secondary w-20">{label}</td>
                         <td className="py-1">
                           <div className="h-1.5 rounded bg-border/40 overflow-hidden">
-                            <div className="h-full rounded bg-cyan-500" style={{ width: `${pct}%` }} />
+                            <div className="h-full rounded bg-blue-500" style={{ width: `${pct}%` }} />
                           </div>
                         </td>
                         <td className="py-1 text-right w-24 text-text-secondary">{v}（{pct}%）</td>

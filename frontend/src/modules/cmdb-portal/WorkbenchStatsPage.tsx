@@ -11,17 +11,19 @@
  *   4. 内核版本来自 Zabbix system.uname，按 major.minor 归并；
  *   5. 数据缺口显式列出（覆盖率、未采集项），不让 0 看起来像真实值。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert, Button, Card, Col, Empty, Progress, Row, Spin, Statistic, Tabs, Tag,
 } from 'antd';
 import {
   Activity, BarChart3, Boxes, Cpu, Database, GitBranch, HardDrive, Layers, Network, RefreshCw,
-  Server, ShieldCheck, Waves,
+  Server, ShieldCheck, Waves, Waypoints,
 } from 'lucide-react';
 import api from '../../lib/api';
 import CiRelationsPage from './CiRelationsPage';
+
+const CmdbTopology = lazy(() => import('../dc/pages/CmdbTopology'));
 
 interface CountItem {
   name: string;
@@ -194,7 +196,7 @@ function SourceTag({ stats }: { stats: ResourceStats }) {
   );
 }
 
-type WorkbenchTab = 'stats' | 'relations';
+type WorkbenchTab = 'stats' | 'relations' | 'topology';
 
 /** `CentOS 7` / `Windows server 2012` / `Linux（版本未采集）` → family + version */
 function splitOsVersion(name: string, families: string[]): { family?: string; version?: string } {
@@ -228,7 +230,12 @@ const GRAPH_CLASSES = new Set([
 export default function WorkbenchStatsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const tab: WorkbenchTab = searchParams.get('tab') === 'relations' ? 'relations' : 'stats';
+  const rawTab = searchParams.get('tab');
+  const tab: WorkbenchTab = rawTab === 'relations'
+    ? 'relations'
+    : rawTab === 'topology'
+      ? 'topology'
+      : 'stats';
 
   const [stats, setStats] = useState<ResourceStats | null>(null);
   const [relSummary, setRelSummary] = useState<RelSummary | null>(null);
@@ -261,6 +268,7 @@ export default function WorkbenchStatsPage() {
 
   const changeTab = useCallback((v: string) => {
     if (v === 'relations') navigate('/workbench?tab=relations');
+    else if (v === 'topology') navigate('/workbench?tab=topology');
     else navigate('/workbench?tab=stats');
   }, [navigate]);
 
@@ -316,13 +324,15 @@ export default function WorkbenchStatsPage() {
           {stats && <div className="mt-2"><SourceTag stats={stats} /></div>}
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Button
-            icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
-            onClick={() => void load(true)}
-            loading={loading}
-          >
-            刷新
-          </Button>
+          {tab !== 'topology' && (
+            <Button
+              icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
+              onClick={() => void load(true)}
+              loading={loading}
+            >
+              刷新
+            </Button>
+          )}
         </div>
       </div>
 
@@ -333,10 +343,17 @@ export default function WorkbenchStatsPage() {
         items={[
           { key: 'stats', label: <span><BarChart3 size={14} className="inline mr-1" />资源统计</span> },
           { key: 'relations', label: <span><GitBranch size={14} className="inline mr-1" />CI 关系明细</span> },
+          { key: 'topology', label: <span><Waypoints size={14} className="inline mr-1" />CMDB 看板</span> },
         ]}
       />
 
       {tab === 'relations' && <CiRelationsPage />}
+
+      {tab === 'topology' && (
+        <Suspense fallback={<div className="py-16 text-center text-sm text-text-tertiary">正在加载 CMDB 看板…</div>}>
+          <CmdbTopology embedded />
+        </Suspense>
+      )}
 
       {tab === 'stats' && (
         <>
