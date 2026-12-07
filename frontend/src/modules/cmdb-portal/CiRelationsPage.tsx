@@ -10,7 +10,7 @@
  *     · 条件写入 URL（?tab=relations&...），可收藏 / 分享 / 刷新不丢；
  *     · 结果表格分页展示命中 CI，展开后显示上下级关系与每条关系的来源。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Checkbox, Input, Select } from 'antd';
 import { Search } from 'lucide-react';
@@ -467,7 +467,8 @@ export default function CiRelationsPage() {
           {pageRows.map(n => {
             const isOpen = expanded === n.key;
             return (
-              <tr key={n.key} style={{ background: isOpen ? '#f0f7ff' : undefined }}>
+              <Fragment key={n.key}>
+              <tr style={{ background: isOpen ? '#f0f7ff' : undefined }}>
                 <td><span className="badge b">{CLASS_LABEL[n.class] ?? n.class}</span></td>
                 <td title={n.name} style={{ maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {n.name}
@@ -508,6 +509,21 @@ export default function CiRelationsPage() {
                   </button>
                 </td>
               </tr>
+              {isOpen && (
+                <tr>
+                  <td colSpan={9} style={{ padding: 0 }}>
+                    <NodeRelations
+                      nodeKey={n.key}
+                      node={n}
+                      outs={edgeIndex.out.get(n.key) ?? []}
+                      ins={edgeIndex.inn.get(n.key) ?? []}
+                      nodeByKey={nodeByKey}
+                      isolated={isolatedSet.has(n.key)}
+                    />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             );
           })}
           {pageRows.length === 0 && (
@@ -515,17 +531,6 @@ export default function CiRelationsPage() {
           )}
         </tbody>
       </table>
-
-      {expanded && (
-        <NodeRelations
-          nodeKey={expanded}
-          node={nodeByKey.get(expanded)}
-          outs={edgeIndex.out.get(expanded) ?? []}
-          ins={edgeIndex.inn.get(expanded) ?? []}
-          nodeByKey={nodeByKey}
-          isolated={isolatedSet.has(expanded)}
-        />
-      )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 12 }}>
         <button className="btn" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
@@ -575,7 +580,7 @@ function NodeRelations({
   const label = (k: string) => nodeByKey.get(k)?.name ?? k;
 
   return (
-    <div style={{ marginTop: 14, padding: '14px 16px', background: '#fafbfc', borderRadius: 9, border: '1px solid #e5e7eb' }}>
+    <div style={{ marginTop: 0, padding: '14px 16px', background: '#fafbfc', borderRadius: 9, border: '1px solid #e5e7eb' }}>
       <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 10 }}>
         {node?.name ?? nodeKey}
         <span className="badge b" style={{ marginLeft: 8 }}>{CLASS_LABEL[node?.class ?? ''] ?? node?.class}</span>
