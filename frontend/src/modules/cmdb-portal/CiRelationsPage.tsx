@@ -183,7 +183,7 @@ export default function CiRelationsPage() {
   useEffect(() => {
     setClsFilter(qClass);
     setKeyword(qKeyword);
-    if (qDup) setIncludeDup(true);
+    setIncludeDup(qDup);
     if (hasQuery) setTab('detail');
     setPage(0);
     setForm({
