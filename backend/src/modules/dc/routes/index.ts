@@ -14,6 +14,7 @@ import powerFeedsRouter from './powerFeeds';
 import cablesRouter from './cables';
 import ciChainRouter from './ciChain';
 import ciRelationsRouter from './ciRelations';
+import resourceStatsRouter from './resourceStats';
 import hierarchyRouter from './hierarchy';
 
 const router = Router();
@@ -35,6 +36,8 @@ router.use('/power-feeds', powerFeedsRouter);
 router.use('/cables', cablesRouter);
 router.use('/ci-chain', ciChainRouter);
 router.use('/ci-relations', ciRelationsRouter);
+// 资源工作台统计（2026-12-07）：物理机/虚拟机/数据库/存储/网络/OS/内核
+router.use('/resource-stats', resourceStatsRouter);
 // CMDB 看板三级导航：企业 → 机房 → 机柜
 router.use('/hierarchy', hierarchyRouter);
 

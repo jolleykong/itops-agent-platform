@@ -1,0 +1,527 @@
+/**
+ * WorkbenchStatsPage — 资源工作台 · 资源统计总览
+ *
+ * 数据源：GET /dc/resource-stats（iTop CMDB + Zabbix 监控侧，只读）
+ *
+ * 设计原则（2026-12-07 用户要求）：
+ *   1. 按资源类型拆开统计，不合并成一个模糊「资源总数」；
+ *   2. 物理机 / 虚拟机再分「在用 / 关机 / 未知」；虚拟机用 iTop power_state，
+ *      物理机优先用 Zabbix 接口可用性，未匹配时回退 iTop 生命周期；
+ *   3. 操作系统按大类（Windows / Linux / Unix）→ 发行版 → 版本逐层下钻；
+ *   4. 内核版本来自 Zabbix system.uname，按 major.minor 归并；
+ *   5. 数据缺口显式列出（覆盖率、未采集项），不让 0 看起来像真实值。
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert, Button, Card, Col, Empty, Progress, Row, Segmented, Spin, Statistic, Tag,
+} from 'antd';
+import {
+  Activity, Boxes, Cpu, Database, HardDrive, Layers, Network, RefreshCw,
+  Server, ShieldCheck, Waves,
+} from 'lucide-react';
+import api from '../../lib/api';
+import CiRelationsPage from './CiRelationsPage';
+
+interface CountItem {
+  name: string;
+  count: number;
+}
+
+interface ResourceStats {
+  generatedAt: string;
+  source: { itop: boolean; zabbix: boolean; cached: boolean };
+  totals: {
+    ci: number;
+    servers: number;
+    virtualMachines: number;
+    databases: number;
+    dbClusters: number;
+    storageSystems: number;
+    volumes: number;
+    networkDevices: number;
+    networkLinks: number;
+    vlans: number;
+    hypervisors: number;
+    osFamilies: number;
+    osVersions: number;
+    kernelVersions: number;
+  };
+  types: CountItem[];
+  power: {
+    servers: { inUse: number; off: number; unknown: number; basis: 'zabbix' | 'lifecycle'; monitored: number };
+    virtualMachines: { running: number; stopped: number; suspended: number; unknown: number };
+  };
+  serverLifecycle: CountItem[];
+  os: {
+    classes: CountItem[];
+    families: CountItem[];
+    versions: CountItem[];
+    kernels: CountItem[];
+    windowsBuilds: CountItem[];
+    kernelReleases: CountItem[];
+    coverage: {
+      serversWithOs: number; serversTotal: number;
+      vmsWithOs: number; vmsTotal: number;
+      hostsWithKernel: number; zabbixHosts: number;
+    };
+  };
+  network: { byType: CountItem[]; byVendor: CountItem[]; links: number; vlans: number; ipInterfaces: number };
+  storage: { systems: number; volumes: number; topSystems: CountItem[]; systemsWithoutVolumes: number; volumeMounts: number };
+  virtualization: { hypervisors: number; topHosts: CountItem[]; vmsWithoutHost: number };
+  database: { instances: number; clusters: number; byTopology: CountItem[]; topClusters: CountItem[] };
+  gaps: string[];
+}
+
+/** 横向占比条：名称 + 数值 + 进度条（max 归一） */
+function BarList({
+  items, max, empty = '暂无数据', color = '#3b82f6', unit = '',
+}: {
+  items: CountItem[];
+  max?: number;
+  empty?: string;
+  color?: string;
+  unit?: string;
+}) {
+  if (!items.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} />;
+  const top = max ?? Math.max(...items.map(i => i.count), 1);
+  return (
+    <div className="space-y-2.5">
+      {items.map(item => (
+        <div key={item.name}>
+          <div className="flex items-center justify-between text-sm mb-1">
+            <span className="truncate pr-2 text-text-primary" title={item.name}>{item.name}</span>
+            <span className="font-medium text-text-secondary tabular-nums shrink-0">{item.count}{unit}</span>
+          </div>
+          <Progress
+            percent={Math.round((item.count / top) * 100)}
+            showInfo={false}
+            strokeColor={color}
+            trailColor="rgba(148,163,184,0.18)"
+            size="small"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 状态分块：在用 / 关机 / 未知 */
+function StateSegments({
+  parts,
+}: {
+  parts: Array<{ label: string; value: number; color: string }>;
+}) {
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  return (
+    <div>
+      <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-200/60 dark:bg-slate-700/60">
+        {parts.map(p => (
+          <div
+            key={p.label}
+            style={{ width: total ? `${(p.value / total) * 100}%` : '0%', background: p.color }}
+            title={`${p.label} ${p.value}`}
+          />
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+        {parts.map(p => (
+          <div key={p.label} className="flex items-center gap-1.5 text-sm">
+            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />
+            <span className="text-text-secondary">{p.label}</span>
+            <span className="font-semibold text-text-primary tabular-nums">{p.value}</span>
+          </div>
+        ))}
+        <span className="ml-auto text-xs text-text-tertiary">合计 {total}</span>
+      </div>
+    </div>
+  );
+}
+
+function SourceTag({ stats }: { stats: ResourceStats }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <Tag color="blue">CMDB · iTop</Tag>
+      <Tag color={stats.source.zabbix ? 'green' : 'default'}>
+        监控 · Zabbix {stats.source.zabbix ? '已连接' : '未连接'}
+      </Tag>
+      {stats.source.cached && <Tag>缓存</Tag>}
+      <span className="text-text-tertiary">
+        生成于 {new Date(stats.generatedAt).toLocaleString('zh-CN', { hour12: false })}
+      </span>
+    </div>
+  );
+}
+
+export default function WorkbenchStatsPage() {
+  const [stats, setStats] = useState<ResourceStats | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'stats' | 'relations'>('stats');
+  const [showGaps, setShowGaps] = useState(true);
+
+  const load = useCallback(async (refresh = false) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.get('/dc/resource-stats', { params: refresh ? { refresh: 1 } : undefined });
+      const data = (res as unknown as { data?: ResourceStats }).data ?? (res as unknown as ResourceStats);
+      setStats(data ?? null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '加载资源统计失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'stats' && !stats) void load(false);
+  }, [tab, stats, load]);
+
+  const vmParts = useMemo(() => {
+    const p = stats?.power.virtualMachines;
+    if (!p) return [];
+    return [
+      { label: '运行中', value: p.running, color: '#22c55e' },
+      { label: '已关机', value: p.stopped, color: '#f59e0b' },
+      { label: '挂起', value: p.suspended, color: '#a855f7' },
+      { label: '未知', value: p.unknown, color: '#94a3b8' },
+    ];
+  }, [stats]);
+
+  const serverParts = useMemo(() => {
+    const p = stats?.power.servers;
+    if (!p) return [];
+    return [
+      { label: '在用', value: p.inUse, color: '#22c55e' },
+      { label: '关机/离线', value: p.off, color: '#f59e0b' },
+      { label: '未知', value: p.unknown, color: '#94a3b8' },
+    ];
+  }, [stats]);
+
+  return (
+    <div className="p-4 md:p-6 max-w-[1800px] mx-auto">
+      {/* 页头 */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between mb-5">
+        <div>
+          <h1 className="text-xl font-semibold text-text-primary flex items-center gap-2">
+            <Layers size={20} className="text-blue-500" /> 资源工作台
+          </h1>
+          <p className="text-sm text-text-secondary mt-1">
+            资源类型、运行状态、操作系统与内核、网络与存储的全局统计
+          </p>
+          {stats && <div className="mt-2"><SourceTag stats={stats} /></div>}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Segmented
+            value={tab}
+            onChange={v => setTab(v as 'stats' | 'relations')}
+            options={[
+              { label: '资源统计', value: 'stats' },
+              { label: 'CI 关系明细', value: 'relations' },
+            ]}
+          />
+          <Button
+            icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
+            onClick={() => void load(true)}
+            loading={loading}
+          >
+            刷新
+          </Button>
+        </div>
+      </div>
+
+      {tab === 'relations' && <CiRelationsPage />}
+
+      {tab === 'stats' && (
+        <>
+          {error && (
+            <Alert
+              className="mb-4"
+              type="error"
+              showIcon
+              message="资源统计加载失败"
+              description={error}
+              action={<Button size="small" onClick={() => void load(true)}>重试</Button>}
+            />
+          )}
+
+          {loading && !stats && (
+            <div className="flex flex-col items-center justify-center py-24 gap-3">
+              <Spin size="large" />
+              <span className="text-sm text-text-tertiary">正在汇总 CMDB 与监控数据…</span>
+            </div>
+          )}
+
+          {stats && (
+            <>
+              {showGaps && stats.gaps.length > 0 && (
+                <Alert
+                  className="mb-4"
+                  type="warning"
+                  showIcon
+                  message={`数据缺口 ${stats.gaps.length} 项（统计口径已如实标注）`}
+                  description={
+                    <ul className="list-disc pl-5 space-y-1 text-sm">
+                      {stats.gaps.map(g => <li key={g}>{g}</li>)}
+                    </ul>
+                  }
+                  closable
+                  onClose={() => setShowGaps(false)}
+                />
+              )}
+
+              {/* 关键资源数量 */}
+              <Row gutter={[12, 12]} className="mb-4">
+                <Col xs={12} sm={8} lg={6} xl={3}>
+                  <Card size="small"><Statistic title="CMDB 对象" value={stats.totals.ci} prefix={<Boxes size={14} />} /></Card>
+                </Col>
+                <Col xs={12} sm={8} lg={6} xl={3}>
+                  <Card size="small"><Statistic title="物理服务器" value={stats.totals.servers} prefix={<Server size={14} />} /></Card>
+                </Col>
+                <Col xs={12} sm={8} lg={6} xl={3}>
+                  <Card size="small"><Statistic title="虚拟机" value={stats.totals.virtualMachines} prefix={<Cpu size={14} />} /></Card>
+                </Col>
+                <Col xs={12} sm={8} lg={6} xl={3}>
+                  <Card size="small"><Statistic title="数据库实例" value={stats.totals.databases} prefix={<Database size={14} />} /></Card>
+                </Col>
+                <Col xs={12} sm={8} lg={6} xl={3}>
+                  <Card size="small"><Statistic title="网络设备" value={stats.totals.networkDevices} prefix={<Network size={14} />} /></Card>
+                </Col>
+                <Col xs={12} sm={8} lg={6} xl={3}>
+                  <Card size="small"><Statistic title="存储卷 / LUN" value={stats.totals.volumes} prefix={<HardDrive size={14} />} /></Card>
+                </Col>
+                <Col xs={12} sm={8} lg={6} xl={3}>
+                  <Card size="small"><Statistic title="存储系统" value={stats.totals.storageSystems} prefix={<Waves size={14} />} /></Card>
+                </Col>
+                <Col xs={12} sm={8} lg={6} xl={3}>
+                  <Card size="small"><Statistic title="虚拟化宿主" value={stats.totals.hypervisors} prefix={<Layers size={14} />} /></Card>
+                </Col>
+              </Row>
+
+              {/* 第二行：OS / 内核 / 链路的快速数字 */}
+              <Row gutter={[12, 12]} className="mb-4">
+                <Col xs={12} md={6}>
+                  <Card size="small">
+                    <Statistic title="操作系统大类" value={stats.os.classes.filter(c => c.name !== '未采集').length} suffix="类" prefix={<ShieldCheck size={14} />} />
+                    <div className="text-xs text-text-tertiary mt-1">发行版 {stats.totals.osFamilies} 种 · 版本 {stats.totals.osVersions} 种</div>
+                  </Card>
+                </Col>
+                <Col xs={12} md={6}>
+                  <Card size="small">
+                    <Statistic title="内核版本" value={stats.totals.kernelVersions} suffix="种" prefix={<Cpu size={14} />} />
+                    <div className="text-xs text-text-tertiary mt-1">已采集 {stats.os.coverage.hostsWithKernel} 台主机</div>
+                  </Card>
+                </Col>
+                <Col xs={12} md={6}>
+                  <Card size="small">
+                    <Statistic title="网络链路" value={stats.totals.networkLinks} prefix={<Network size={14} />} />
+                    <div className="text-xs text-text-tertiary mt-1">VLAN {stats.network.vlans} · IP 接口 {stats.network.ipInterfaces}</div>
+                  </Card>
+                </Col>
+                <Col xs={12} md={6}>
+                  <Card size="small">
+                    <Statistic title="数据库集群" value={stats.totals.dbClusters} prefix={<Database size={14} />} />
+                    <div className="text-xs text-text-tertiary mt-1">实例 {stats.totals.databases} 个</div>
+                  </Card>
+                </Col>
+              </Row>
+
+              <Row gutter={[12, 12]}>
+                {/* 运行状态 */}
+                <Col xs={24} xl={12}>
+                  <Card
+                    size="small"
+                    title={<span className="flex items-center gap-2"><Activity size={15} /> 运行状态细分</span>}
+                    extra={
+                      <span className="text-xs text-text-tertiary">
+                        物理机判定：{stats.power.servers.basis === 'zabbix' ? 'Zabbix 可用性' : 'iTop 生命周期'}
+                      </span>
+                    }
+                  >
+                    <div className="space-y-6">
+                      <div>
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-sm font-medium">物理服务器</span>
+                          <span className="text-xs text-text-tertiary">
+                            匹配监控 {stats.power.servers.monitored}/{stats.totals.servers}
+                          </span>
+                        </div>
+                        <StateSegments parts={serverParts} />
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-sm font-medium">虚拟机（iTop power_state）</span>
+                          <span className="text-xs text-text-tertiary">业务口径：运行 / 关机 / 挂起</span>
+                        </div>
+                        <StateSegments parts={vmParts} />
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium mb-2">物理机生命周期（iTop status）</div>
+                        <div className="flex flex-wrap gap-2">
+                          {stats.serverLifecycle.map(item => (
+                            <Tag key={item.name} className="!m-0">
+                              {item.name} <b className="ml-1">{item.count}</b>
+                            </Tag>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+                </Col>
+
+                {/* 操作系统大类 + 发行版 */}
+                <Col xs={24} xl={12}>
+                  <Card
+                    size="small"
+                    title={<span className="flex items-center gap-2"><ShieldCheck size={15} /> 操作系统统计</span>}
+                    extra={
+                      <span className="text-xs text-text-tertiary">
+                        物理机 {stats.os.coverage.serversWithOs}/{stats.os.coverage.serversTotal} · 虚拟机 {stats.os.coverage.vmsWithOs}/{stats.os.coverage.vmsTotal}
+                      </span>
+                    }
+                  >
+                    <Row gutter={16}>
+                      <Col span={12}>
+                        <div className="text-sm font-medium mb-2">大类</div>
+                        <BarList items={stats.os.classes} max={stats.os.classes[0]?.count} color="#6366f1" />
+                        <div className="text-sm font-medium mt-5 mb-2">发行版 / OSFamily</div>
+                        <BarList items={stats.os.families.filter(f => f.name !== '未采集')} max={stats.os.families[0]?.count} color="#0ea5e9" empty="无已采集 OS" />
+                      </Col>
+                      <Col span={12}>
+                        <div className="text-sm font-medium mb-2">具体版本（Top 12）</div>
+                        <BarList items={stats.os.versions.slice(0, 12)} max={stats.os.versions[0]?.count} color="#22c55e" empty="无版本数据" />
+                      </Col>
+                    </Row>
+                  </Card>
+                </Col>
+
+                {/* 内核 */}
+                <Col xs={24} xl={12}>
+                  <Card
+                    size="small"
+                    title={<span className="flex items-center gap-2"><Cpu size={15} /> 内核版本统计</span>}
+                    extra={<span className="text-xs text-text-tertiary">Zabbix 系统标识 · {stats.os.coverage.hostsWithKernel}/{stats.os.coverage.zabbixHosts} 台</span>}
+                  >
+                    {(stats.os.kernels.length > 0 || stats.os.windowsBuilds.length > 0) ? (
+                      <>
+                        <Row gutter={16}>
+                          <Col span={12}>
+                            <div className="text-sm font-medium mb-2">Linux 内核主版本（major.minor）</div>
+                            <BarList items={stats.os.kernels} max={stats.os.kernels[0]?.count} color="#f97316" empty="无 Linux 内核数据" />
+                          </Col>
+                          <Col span={12}>
+                            <div className="text-sm font-medium mb-2">完整 release（Top 10）</div>
+                            <BarList items={stats.os.kernelReleases} max={stats.os.kernelReleases[0]?.count} color="#eab308" />
+                          </Col>
+                        </Row>
+                        {stats.os.windowsBuilds.length > 0 && (
+                          <div className="mt-4">
+                            <div className="text-sm font-medium mb-2">Windows 构建号（NT 版本）</div>
+                            <div className="flex flex-wrap gap-2">
+                              {stats.os.windowsBuilds.map(item => (
+                                <Tag key={item.name} color="blue" className="!m-0">
+                                  {item.name} <b className="ml-1">{item.count}</b>
+                                </Tag>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未采集到内核信息（Zabbix 未连接或无 system.uname 数据）" />
+                    )}
+                  </Card>
+                </Col>
+
+                {/* 网络 */}
+                <Col xs={24} xl={12}>
+                  <Card
+                    size="small"
+                    title={<span className="flex items-center gap-2"><Network size={15} /> 网络设备与链路</span>}
+                    extra={<span className="text-xs text-text-tertiary">链路 {stats.network.links} · VLAN {stats.network.vlans} · IP 接口 {stats.network.ipInterfaces}</span>}
+                  >
+                    <Row gutter={16}>
+                      <Col span={12}>
+                        <div className="text-sm font-medium mb-2">设备类型</div>
+                        <BarList items={stats.network.byType} color="#14b8a6" />
+                      </Col>
+                      <Col span={12}>
+                        <div className="text-sm font-medium mb-2">厂商</div>
+                        <BarList items={stats.network.byVendor} color="#06b6d4" empty="未采集厂商" />
+                      </Col>
+                    </Row>
+                  </Card>
+                </Col>
+
+                {/* 存储 */}
+                <Col xs={24} xl={12}>
+                  <Card
+                    size="small"
+                    title={<span className="flex items-center gap-2"><HardDrive size={15} /> 存储系统与卷</span>}
+                    extra={<span className="text-xs text-text-tertiary">存储系统 {stats.storage.systems} · 卷 {stats.storage.volumes} · 挂载关系 {stats.storage.volumeMounts}</span>}
+                  >
+                    <div className="text-sm font-medium mb-2">卷最多的存储系统（Top 10）</div>
+                    <BarList items={stats.storage.topSystems} color="#8b5cf6" empty="暂无卷数据" />
+                    {stats.storage.systemsWithoutVolumes > 0 && (
+                      <div className="mt-3 text-xs text-amber-600 dark:text-amber-400">
+                        另有 {stats.storage.systemsWithoutVolumes} 个存储系统未关联任何卷（采集/建模缺口）
+                      </div>
+                    )}
+                  </Card>
+                </Col>
+
+                {/* 虚拟化 */}
+                <Col xs={24} xl={12}>
+                  <Card
+                    size="small"
+                    title={<span className="flex items-center gap-2"><Layers size={15} /> 虚拟化宿主</span>}
+                    extra={<span className="text-xs text-text-tertiary">宿主 {stats.virtualization.hypervisors} · 无宿主 VM {stats.virtualization.vmsWithoutHost}</span>}
+                  >
+                    <div className="text-sm font-medium mb-2">承载虚拟机最多的宿主（Top 10）</div>
+                    <BarList items={stats.virtualization.topHosts} color="#ec4899" empty="暂无宿主归属数据" />
+                  </Card>
+                </Col>
+
+                {/* 数据库 */}
+                <Col xs={24} xl={12}>
+                  <Card
+                    size="small"
+                    title={<span className="flex items-center gap-2"><Database size={15} /> 数据库形态</span>}
+                    extra={<span className="text-xs text-text-tertiary">实例 {stats.database.instances} · 集群 {stats.database.clusters}</span>}
+                  >
+                    <Row gutter={16}>
+                      <Col span={12}>
+                        <div className="text-sm font-medium mb-2">拓扑形态</div>
+                        <BarList items={stats.database.byTopology} color="#3b82f6" />
+                      </Col>
+                      <Col span={12}>
+                        <div className="text-sm font-medium mb-2">实例最多的集群（Top 10）</div>
+                        <BarList items={stats.database.topClusters} color="#2563eb" empty="无集群数据" />
+                      </Col>
+                    </Row>
+                  </Card>
+                </Col>
+
+                {/* 类型分布 */}
+                <Col span={24}>
+                  <Card size="small" title={<span className="flex items-center gap-2"><Boxes size={15} /> CMDB 对象类型分布</span>}>
+                    <Row gutter={[8, 8]}>
+                      {stats.types.map(item => (
+                        <Col key={item.name} xs={12} sm={8} md={6} lg={4} xl={3}>
+                          <div className="rounded-lg border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                            <div className="text-xs text-text-tertiary truncate" title={item.name}>{item.name}</div>
+                            <div className="text-lg font-semibold text-text-primary tabular-nums">{item.count}</div>
+                          </div>
+                        </Col>
+                      ))}
+                    </Row>
+                  </Card>
+                </Col>
+              </Row>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

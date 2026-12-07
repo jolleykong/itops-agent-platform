@@ -7,7 +7,7 @@
  */
 import { useEffect } from "react";
 import "./proto.css";
-import CiRelationsPage from "./CiRelationsPage";
+import WorkbenchStatsPage from "./WorkbenchStatsPage";
 import {
   SCREEN_RESOURCE,
   SCREEN_COST,
@@ -72,8 +72,8 @@ export function ScreenCompliance() {
 /* ============ 功能页（浅色 workspace） ============ */
 
 export function WorkbenchPage() {
-  // 资源工作台接真实数据：CMDB 全量 CI 关系展开（/dc/ci-relations）
-  return <CiRelationsPage />;
+  // 资源工作台（2026-12-07）：首屏为资源统计总览，可切到 CMDB 全量 CI 关系明细
+  return <WorkbenchStatsPage />;
 }
 
 export function TopoCanvasPage() {
