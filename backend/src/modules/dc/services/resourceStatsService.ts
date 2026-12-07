@@ -562,9 +562,11 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
   for (const entry of cleanVms) {
     const fam = fieldStr(entry.fields, 'osfamily_name');
     const ver = fieldStr(entry.fields, 'osversion_name');
+    // 与物理机一致：没有 OS 的 VM 也计入「未采集」，否则大类/发行版分布
+    // 只统计了有值的 VM，和 vmsTotal 对不上（2026-12-07 修正）。
+    osFamilyValues.push(fam);
     if (fam) {
       vmsWithOs += 1;
-      osFamilyValues.push(fam);
       osVersionValues.push(ver ? `${fam} ${ver}` : `${fam}（版本未采集）`);
     }
   }
@@ -688,7 +690,10 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
     gaps.push(`物理机操作系统字段覆盖 ${serversWithOs}/${cleanServers.length}，未填写的计入「未采集」，未做猜测。`);
   }
   if (cleanVms.length - vmsWithOs > 0) {
-    gaps.push(`虚拟机操作系统字段覆盖 ${vmsWithOs}/${cleanVms.length}（iTop 未填写），当前 OS 统计以物理机为主。`);
+    const missingVms = cleanVms.length - vmsWithOs;
+    gaps.push(
+      `虚拟机操作系统覆盖 ${vmsWithOs}/${cleanVms.length}，其余 ${missingVms} 台为 vCenter guest OS 标记为 Other 或没有采集依据，未做猜测。`,
+    );
   }
   if (!zabbixConfigured) {
     gaps.push('Zabbix 未配置或不可达：内核版本与物理机在线状态未采集，物理机状态已回退到 iTop 生命周期。');
