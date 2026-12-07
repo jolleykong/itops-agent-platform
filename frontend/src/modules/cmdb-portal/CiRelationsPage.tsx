@@ -114,7 +114,23 @@ const AXIS_BADGE: Record<RelAxis, string> = {
   uses: 'o',
 };
 
-const PAGE_SIZE = 50;
+/** `Server:foo` → `foo`（节点 key 反解名称，供表单回显） */
+const ciNameFromKey = (key: string) => (key.includes(':') ? key.slice(key.indexOf(':') + 1) : key);
+
+/** 页码窗口：首尾页 + 当前页附近，中间用 … 省略 */
+function pageWindow(current: number, total: number): Array<number | '…'> {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const set = new Set<number>([1, total, current, current - 1, current + 1]);
+  if (current <= 3) [2, 3, 4].forEach(p => set.add(p));
+  if (current >= total - 2) [total - 1, total - 2, total - 3].forEach(p => set.add(p));
+  const pages = [...set].filter(p => p >= 1 && p <= total).sort((a, b) => a - b);
+  const out: Array<number | '…'> = [];
+  pages.forEach((p, i) => {
+    if (i > 0 && p - pages[i - 1] > 1) out.push('…');
+    out.push(p);
+  });
+  return out;
+}
 
 export default function CiRelationsPage() {
   const navigate = useNavigate();
@@ -128,6 +144,7 @@ export default function CiRelationsPage() {
   const qStatus = searchParams.get('status') ?? '';
   const qHost = searchParams.get('host') ?? '';
   const qKeyword = searchParams.get('keyword') ?? '';
+  const qCi = searchParams.get('ci') ?? '';
   const qIsolated = searchParams.get('isolated') === '1';
   const qDup = searchParams.get('dup') === '1';
   const qMulti = searchParams.get('multiSource') === '1';
@@ -135,7 +152,7 @@ export default function CiRelationsPage() {
   const qTitle = searchParams.get('title') ?? '';
   const hasQuery = Boolean(
     qClass || qOsFamily || qOsVersion || qDbTopology || qBrand || qPowerState
-    || qStatus || qHost || qKeyword || qIsolated || qDup || qMulti || qHasChildren,
+    || qStatus || qHost || qKeyword || qCi || qIsolated || qDup || qMulti || qHasChildren,
   );
   const queryKey = searchParams.toString();
 
@@ -144,7 +161,8 @@ export default function CiRelationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [includeDup, setIncludeDup] = useState(qDup || false);
   const [page, setPage] = useState(0);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState<number | 'all'>(50);
+  const [expanded, setExpanded] = useState<string | null>(qCi || null);
   /** 查询表单草稿：点「查询」才写入 URL，避免每敲一个字都刷新 */
   const [form, setForm] = useState({
     keyword: qKeyword, cls: qClass, osFamily: qOsFamily, osVersion: qOsVersion,
@@ -178,8 +196,10 @@ export default function CiRelationsPage() {
   useEffect(() => {
     setIncludeDup(qDup);
     setPage(0);
+    setExpanded(qCi || null);
     setForm({
-      keyword: qKeyword, cls: qClass, osFamily: qOsFamily, osVersion: qOsVersion,
+      keyword: qCi ? ciNameFromKey(qCi) : qKeyword,
+      cls: qClass, osFamily: qOsFamily, osVersion: qOsVersion,
       dbTopology: qDbTopology, brand: qBrand, powerState: qPowerState, status: qStatus,
       host: qHost, isolated: qIsolated, dup: qDup, multiSource: qMulti,
       hasChildren: qHasChildren,
@@ -252,6 +272,7 @@ export default function CiRelationsPage() {
     return (graph?.nodes ?? []).filter(n => {
       // OS 层虚拟节点已退役（方案 A：OS 是设备属性），本页不展示。
       if (n.class === 'OsHost') return false;
+      if (qCi && n.key !== qCi) return false;
       if (qClass && n.class !== qClass) return false;
       if (qOsFamily && n.osFamily !== qOsFamily) return false;
       if (qOsVersion && n.osVersion !== qOsVersion) return false;
@@ -281,12 +302,22 @@ export default function CiRelationsPage() {
       if (kw && !(n.name.toLowerCase().includes(kw) || (n.ip ?? '').includes(kw))) return false;
       return true;
     });
-  }, [graph, qClass, qOsFamily, qOsVersion, qDbTopology, qBrand, qPowerState,
+  }, [graph, qCi, qClass, qOsFamily, qOsVersion, qDbTopology, qBrand, qPowerState,
       qStatus, qHost, qKeyword, qIsolated, qDup, qMulti, qHasChildren,
       isolatedSet, hostMatchKeys]);
 
-  const pageRows = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const effectivePageSize = pageSize === 'all' ? Math.max(filtered.length, 1) : pageSize;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / effectivePageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+
+  useEffect(() => {
+    if (page > pageCount - 1) setPage(Math.max(0, pageCount - 1));
+  }, [page, pageCount]);
+
+  const pageRows = filtered.slice(
+    currentPage * effectivePageSize,
+    currentPage * effectivePageSize + effectivePageSize,
+  );
 
   if (loading) {
     return (
@@ -339,6 +370,12 @@ export default function CiRelationsPage() {
   ];
 
   const queryChips: Array<{ label: string; value: string }> = [];
+  if (qCi) {
+    queryChips.push({
+      label: '对象',
+      value: graph.nodes.find(n => n.key === qCi)?.name ?? ciNameFromKey(qCi),
+    });
+  }
   if (qClass) queryChips.push({ label: '类型', value: CLASS_LABEL[qClass] ?? qClass });
   if (qOsFamily) queryChips.push({ label: 'OS 发行版', value: qOsFamily });
   if (qOsVersion) queryChips.push({ label: 'OS 版本', value: qOsVersion });
@@ -353,17 +390,19 @@ export default function CiRelationsPage() {
   if (qHasChildren) queryChips.push({ label: '范围', value: '有下级可递归' });
   if (qKeyword) queryChips.push({ label: '关键字', value: qKeyword });
 
-  const querySource = (qOsFamily || qOsVersion)
-    ? 'iTop osfamily/osversion（cipipe 由 Zabbix / vCenter 解析后写入）'
-    : qDbTopology
-      ? 'iTop db_topology（cipipe 派生）'
-      : qBrand
-        ? 'iTop brand_name（CMDB 资产属性）'
-        : qPowerState
-          ? 'iTop VirtualMachine.power_state（vCenter）'
-          : qHost
-            ? 'iTop virtualhost_id（宿主轴）'
-            : 'iTop CMDB 对象 + cipipe 关系图（每条关系的来源见展开明细）';
+  const querySource = qCi
+    ? '单对象关系查询（每条关系的来源见展开明细）'
+    : (qOsFamily || qOsVersion)
+      ? 'iTop osfamily/osversion（cipipe 由 Zabbix / vCenter 解析后写入）'
+      : qDbTopology
+        ? 'iTop db_topology（cipipe 派生）'
+        : qBrand
+          ? 'iTop brand_name（CMDB 资产属性）'
+          : qPowerState
+            ? 'iTop VirtualMachine.power_state（vCenter）'
+            : qHost
+              ? 'iTop virtualhost_id（宿主轴）'
+              : 'iTop CMDB 对象 + cipipe 关系图（每条关系的来源见展开明细）';
 
   return (
     <div className="cmdb-proto" style={{ padding: '18px 22px 60px', maxWidth: 1600, margin: '0 auto' }}>
@@ -519,6 +558,7 @@ export default function CiRelationsPage() {
                       ins={edgeIndex.inn.get(n.key) ?? []}
                       nodeByKey={nodeByKey}
                       isolated={isolatedSet.has(n.key)}
+                      onOpen={key => navigate(`/workbench?tab=relations&ci=${encodeURIComponent(key)}`)}
                     />
                   </td>
                 </tr>
@@ -532,10 +572,41 @@ export default function CiRelationsPage() {
         </tbody>
       </table>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 12 }}>
-        <button className="btn" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
-        <span style={{ color: '#6b7280' }}>第 {page + 1} / {pageCount} 页</span>
-        <button className="btn" disabled={page >= pageCount - 1} onClick={() => setPage(p => Math.min(pageCount - 1, p + 1))}>下一页</button>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 12, flexWrap: 'wrap' }}>
+        <span style={{ color: '#6b7280' }}>共 {filtered.length} 项</span>
+        <select
+          className="search"
+          style={{ padding: '4px 8px', minWidth: 110, width: 120 }}
+          value={String(pageSize)}
+          onChange={e => {
+            const v = e.target.value;
+            setPageSize(v === 'all' ? 'all' : Number(v));
+            setPage(0);
+          }}
+        >
+          <option value="20">20 条/页</option>
+          <option value="50">50 条/页</option>
+          <option value="80">80 条/页</option>
+          <option value="100">100 条/页</option>
+          <option value="all">全部</option>
+        </select>
+        <button className="btn" disabled={currentPage === 0} onClick={() => setPage(Math.max(0, currentPage - 1))}>上一页</button>
+        {pageWindow(currentPage + 1, pageCount).map((p, i) => (
+          p === '…'
+            ? <span key={`e${i}`} style={{ color: '#9ca3af' }}>…</span>
+            : (
+              <button
+                key={p}
+                className={p === currentPage + 1 ? 'btn primary' : 'btn'}
+                style={{ minWidth: 32, padding: '4px 8px' }}
+                onClick={() => setPage(p - 1)}
+              >
+                {p}
+              </button>
+            )
+        ))}
+        <button className="btn" disabled={currentPage >= pageCount - 1} onClick={() => setPage(Math.min(pageCount - 1, currentPage + 1))}>下一页</button>
+        <span style={{ color: '#6b7280', marginLeft: 'auto' }}>第 {currentPage + 1} / {pageCount} 页</span>
       </div>
     </div>
   );
@@ -558,7 +629,7 @@ const ORIGIN_BADGE: Record<string, string> = {
 
 /** 单个 CI 的全量关系展开：上级 + 下级，并标注每条关系的来源 */
 function NodeRelations({
-  nodeKey, node, outs, ins, nodeByKey, isolated,
+  nodeKey, node, outs, ins, nodeByKey, isolated, onOpen,
 }: {
   nodeKey: string;
   node?: RelNode;
@@ -566,6 +637,7 @@ function NodeRelations({
   ins: RelEdge[];
   nodeByKey: Map<string, RelNode>;
   isolated: boolean;
+  onOpen: (key: string) => void;
 }) {
   const group = (edges: RelEdge[]) => {
     const m = new Map<RelAxis, RelEdge[]>();
@@ -577,7 +649,21 @@ function NodeRelations({
   };
   const parentGroups = group(outs);
   const childGroups = group(ins);
-  const label = (k: string) => nodeByKey.get(k)?.name ?? k;
+  /** 关系两端都做成可点击链接：点击后转为查询该对象的 CI 关系明细 */
+  const link = (k: string) => {
+    const n = nodeByKey.get(k);
+    if (!n) return <span>{k}</span>;
+    return (
+      <a
+        href={`/workbench?tab=relations&ci=${encodeURIComponent(k)}`}
+        style={{ color: '#2563eb', cursor: 'pointer', textDecoration: 'none' }}
+        onClick={ev => { ev.preventDefault(); onOpen(k); }}
+        title="查看该对象的 CI 关系明细"
+      >
+        {n.name}
+      </a>
+    );
+  };
 
   return (
     <div style={{ marginTop: 0, padding: '14px 16px', background: '#fafbfc', borderRadius: 9, border: '1px solid #e5e7eb' }}>
@@ -604,7 +690,7 @@ function NodeRelations({
               <span className={`badge ${AXIS_BADGE[axis]}`}>{AXIS_LABEL[axis]}</span>
               {edges.map((e, i) => (
                 <div key={i} style={{ fontSize: 12, padding: '3px 0 3px 8px', color: '#374151' }}>
-                  → {label(e.to)} <span style={{ color: '#9ca3af' }}>（{e.relation}）</span>
+                  → {link(e.to)} <span style={{ color: '#9ca3af' }}>（{e.relation}）</span>
                   <span className={`badge ${ORIGIN_BADGE[e.origin] ?? ''}`} style={{ marginLeft: 4 }}>
                     {ORIGIN_LABEL[e.origin] ?? e.origin}
                   </span>
@@ -625,7 +711,7 @@ function NodeRelations({
               <span className={`badge ${AXIS_BADGE[axis]}`}>{AXIS_LABEL[axis]}</span>
               {edges.map((e, i) => (
                 <div key={i} style={{ fontSize: 12, padding: '3px 0 3px 8px', color: '#374151' }}>
-                  ← {label(e.from)} <span style={{ color: '#9ca3af' }}>（{e.relation}）</span>
+                  ← {link(e.from)} <span style={{ color: '#9ca3af' }}>（{e.relation}）</span>
                 </div>
               ))}
             </div>
