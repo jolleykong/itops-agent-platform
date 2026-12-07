@@ -10,6 +10,7 @@
  *      点击行在下方展开该 CI 的全部关系边（三轴分组）与「跳转机房看板」入口。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import CiTopologyCanvas from './CiTopologyCanvas';
 
@@ -27,6 +28,16 @@ interface RelNode {
   parents: number;
   axes: RelAxis[];
   dims: { network?: string; host?: string; storage?: string };
+  /** 操作系统（iTop osfamily/osversion，cipipe 解析后写入） */
+  osFamily?: string;
+  osVersion?: string;
+  /** 品牌 / 型号（Server / NetworkDevice / StorageSystem） */
+  brand?: string;
+  model?: string;
+  /** 虚拟机电源态（iTop power_state） */
+  powerState?: string;
+  /** 数据库实例拓扑形态（cipipe 派生） */
+  dbTopology?: string;
   /** 网络轴：观测到本机的交换机数量（>1 表示接入点不唯一） */
   netObserverCount?: number;
 }
@@ -104,17 +115,41 @@ const PAGE_SIZE = 50;
 type Tab = 'canvas' | 'detail' | 'roots' | 'isolated' | 'matrix';
 
 export default function CiRelationsPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const qClass = searchParams.get('class') ?? '';
+  const qOsFamily = searchParams.get('osFamily') ?? '';
+  const qOsVersion = searchParams.get('osVersion') ?? '';
+  const qDbTopology = searchParams.get('dbTopology') ?? '';
+  const qBrand = searchParams.get('brand') ?? '';
+  const qPowerState = searchParams.get('powerState') ?? '';
+  const qHost = searchParams.get('host') ?? '';
+  const qKeyword = searchParams.get('keyword') ?? '';
+  const qIsolated = searchParams.get('isolated') === '1';
+  const qDup = searchParams.get('dup') === '1';
+  const qMulti = searchParams.get('multiSource') === '1';
+  const qHasChildren = searchParams.get('hasChildren') === '1';
+  const qTitle = searchParams.get('title') ?? '';
+  const hasQuery = Boolean(
+    qClass || qOsFamily || qOsVersion || qDbTopology || qBrand || qPowerState
+    || qHost || qKeyword || qIsolated || qDup || qMulti || qHasChildren,
+  );
+  const queryKey = searchParams.toString();
+
   const [graph, setGraph] = useState<RelGraph | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [includeDup, setIncludeDup] = useState(false);
+  const [includeDup, setIncludeDup] = useState(qDup || false);
 
-  const [tab, setTab] = useState<Tab>('canvas');
-  const [clsFilter, setClsFilter] = useState<string>('');
+  const [tab, setTab] = useState<Tab>(hasQuery ? 'detail' : 'canvas');
+  const [clsFilter, setClsFilter] = useState<string>(qClass);
   const [axisFilter, setAxisFilter] = useState<'' | RelAxis>('');
-  const [keyword, setKeyword] = useState('');
+  const [keyword, setKeyword] = useState(qKeyword);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  /** 残渣筛选必须把残渣装进图里，否则过滤出来永远是 0 */
+  const effectiveDup = includeDup || qDup;
 
   const load = useCallback(async (withDup: boolean, force = false) => {
     setLoading(true);
@@ -134,7 +169,17 @@ export default function CiRelationsPage() {
     }
   }, []);
 
-  useEffect(() => { void load(includeDup); }, [load, includeDup]);
+  // 统计页下钻会改 URL（?tab=relations&osFamily=...），这里同步成页面过滤条件。
+  useEffect(() => {
+    setClsFilter(qClass);
+    setKeyword(qKeyword);
+    if (qDup) setIncludeDup(true);
+    if (hasQuery) setTab('detail');
+    setPage(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryKey]);
+
+  useEffect(() => { void load(effectiveDup); }, [load, effectiveDup]);
 
   /** 边索引：节点键 → 出边/入边（展开单点关系用，避免再请求后端） */
   const edgeIndex = useMemo(() => {
@@ -165,10 +210,28 @@ export default function CiRelationsPage() {
         return false;
       }
       if (axisFilter && !n.axes.includes(axisFilter)) return false;
+      if (qOsFamily && n.osFamily !== qOsFamily) return false;
+      if (qOsVersion && n.osVersion !== qOsVersion) return false;
+      if (qDbTopology) {
+        const unknown = !n.dbTopology || n.dbTopology === 'unknown';
+        if (qDbTopology === 'unknown') {
+          if (!unknown) return false;
+        } else if (n.dbTopology !== qDbTopology) {
+          return false;
+        }
+      }
+      if (qBrand && n.brand !== qBrand) return false;
+      if (qPowerState && n.powerState !== qPowerState) return false;
+      if (qHost && !(n.dims.host === qHost || n.name === qHost)) return false;
+      if (qIsolated && !isolatedSet.has(n.key)) return false;
+      if (qDup && !n.dup) return false;
+      if (qMulti && !((n.netObserverCount ?? 0) > 1)) return false;
+      if (qHasChildren && n.children <= 0) return false;
       if (kw && !(n.name.toLowerCase().includes(kw) || (n.ip ?? '').includes(kw))) return false;
       return true;
     });
-  }, [graph, clsFilter, axisFilter, keyword]);
+  }, [graph, clsFilter, axisFilter, keyword, qOsFamily, qOsVersion, qDbTopology,
+      qBrand, qPowerState, qHost, qIsolated, qDup, qMulti, qHasChildren, isolatedSet]);
 
   const pageRows = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -198,31 +261,76 @@ export default function CiRelationsPage() {
   const { stats } = graph;
   const pct = (n: number) => (stats.total ? Math.round((n / stats.total) * 1000) / 10 : 0);
 
+  const queryChips: Array<{ label: string; value: string }> = [];
+  if (qClass) queryChips.push({ label: '类型', value: CLASS_LABEL[qClass] ?? qClass });
+  if (qOsFamily) queryChips.push({ label: 'OS 发行版', value: qOsFamily });
+  if (qOsVersion) queryChips.push({ label: 'OS 版本', value: qOsVersion });
+  if (qDbTopology) queryChips.push({ label: '数据库形态', value: qDbTopology });
+  if (qBrand) queryChips.push({ label: '厂商', value: qBrand });
+  if (qPowerState) queryChips.push({ label: '电源状态', value: qPowerState });
+  if (qHost) queryChips.push({ label: '宿主', value: qHost });
+  if (qIsolated) queryChips.push({ label: '范围', value: '孤立对象' });
+  if (qDup) queryChips.push({ label: '范围', value: '同步残渣' });
+  if (qMulti) queryChips.push({ label: '范围', value: '多源观测机器' });
+  if (qHasChildren) queryChips.push({ label: '范围', value: '有下级可递归' });
+  if (qKeyword) queryChips.push({ label: '关键字', value: qKeyword });
+
+  const querySource = (qOsFamily || qOsVersion)
+    ? 'iTop osfamily/osversion（cipipe 由 Zabbix / vCenter 解析后写入）'
+    : qDbTopology
+      ? 'iTop db_topology（cipipe 派生）'
+      : qBrand
+        ? 'iTop brand_name（CMDB 资产属性）'
+        : qPowerState
+          ? 'iTop VirtualMachine.power_state（vCenter）'
+          : qHost
+            ? 'iTop virtualhost_id（宿主轴）'
+            : 'iTop CMDB 对象 + cipipe 关系图（每条关系的来源见展开明细）';
+
   return (
     <div className="cmdb-proto" style={{ padding: '18px 22px 60px', maxWidth: 1920, margin: '0 auto' }}>
-      <div className="note">
-        <b>全量 CI 关系展开</b>　数据来自 iTop 实时查询（按类批量 OQL）+ cipipe 网络观测（netobs / netlinks）+ 本地 Zabbix 主机表（运行层）。
-        口径：已剔除 <code>obsolete / inactive</code> 状态对象与 <code>__DUP_*</code> 同步残渣；OS 层为 Zabbix 主机虚拟类，不占 iTop CI 名额。
-        生成时间 {new Date(graph.generatedAt).toLocaleString('zh-CN', { hour12: false })}
-       　<label style={{ marginLeft: 12 }}>
-          <input
-            type="checkbox"
-            checked={includeDup}
-            onChange={e => setIncludeDup(e.target.checked)}
-            style={{ marginRight: 4 }}
-          />
-          含同步残渣（__DUP_*）
-        </label>
-        <button className="btn" style={{ marginLeft: 12 }} onClick={() => void load(includeDup, true)} title="跳过缓存强制重建（约 8 秒）">重新构建</button>
-      </div>
+      {hasQuery ? (
+        <div className="note" style={{ borderColor: '#93c5fd', background: '#eff6ff' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            <b>查询条件</b>
+            {qTitle && <span className="badge b">{qTitle}</span>}
+            {queryChips.map(c => (
+              <span key={`${c.label}:${c.value}`} className="badge">{c.label}：{c.value}</span>
+            ))}
+            <button className="btn" onClick={() => navigate('/workbench?tab=relations')}>清除条件</button>
+            <button className="btn" onClick={() => void load(effectiveDup, true)} title="跳过缓存强制重建（约 8 秒）">重新构建</button>
+          </div>
+          <div style={{ marginTop: 6, fontSize: 11.5, color: '#4b5563' }}>
+            来源：{querySource}
+            　·　命中 {filtered.length} 项 CI
+            　·　生成时间 {new Date(graph.generatedAt).toLocaleString('zh-CN', { hour12: false })}
+          </div>
+        </div>
+      ) : (
+        <div className="note">
+          <b>全量 CI 关系展开</b>　数据来自 iTop 实时查询（按类批量 OQL）+ cipipe 网络观测（netobs / netlinks）+ 本地 Zabbix 主机表（运行层）。
+          口径：已剔除 <code>obsolete / inactive</code> 状态对象与 <code>__DUP_*</code> 同步残渣（可勾选查看）；OS 层为 Zabbix 主机虚拟类，不占 iTop CI 名额。
+          生成时间 {new Date(graph.generatedAt).toLocaleString('zh-CN', { hour12: false })}
+          <label style={{ marginLeft: 12 }}>
+            <input
+              type="checkbox"
+              checked={includeDup}
+              onChange={e => setIncludeDup(e.target.checked)}
+              style={{ marginRight: 4 }}
+            />
+            含同步残渣（__DUP_*）
+          </label>
+          <button className="btn" style={{ marginLeft: 12 }} onClick={() => void load(includeDup, true)} title="跳过缓存强制重建（约 8 秒）">重新构建</button>
+        </div>
+      )}
 
       <div className="workspace">
         <div className="ws-head">
           <div>
-            <h2>资源工作台</h2>
+            <h2>CI 关系明细</h2>
             <p>
-              全量 CI {stats.total.toLocaleString()} 项 · 关系边 {graph.edges.length.toLocaleString()} 条 ·
-              孤立 {stats.isolated.toLocaleString()} 项
+              {hasQuery ? `查询命中 ${filtered.length} 项` : `全量 CI ${stats.total.toLocaleString()} 项`}
+              　·　关系边 {graph.edges.length.toLocaleString()} 条　·　孤立 {stats.isolated.toLocaleString()} 项
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -280,53 +388,6 @@ export default function CiRelationsPage() {
           </div>
 
           <div className="content">
-            <div className="mcards">
-              <div className="mcard">
-                <div className="l">真实 CI 总数</div>
-                <div className="n">{stats.total.toLocaleString()}</div>
-                <div className="s">
-                  iTop 原始 {stats.totalRaw.toLocaleString()} 条
-                  {stats.osNodes > 0 && ` · OS 层另计 ${stats.osNodes}`}
-                </div>
-              </div>
-              <div className="mcard">
-                <div className="l">同步残渣</div>
-                <div className="n" style={{ color: '#b45309' }}>{stats.dupCount.toLocaleString()}</div>
-                <div className="s">{Math.round((stats.dupCount / Math.max(1, stats.totalRaw)) * 100)}% 为 __DUP_* 重复对象</div>
-              </div>
-              <div className="mcard">
-                <div className="l">孤立对象</div>
-                <div className="n" style={{ color: stats.isolated ? '#b91c1c' : '#047857' }}>
-                  {stats.isolated.toLocaleString()}
-                </div>
-                <div className="s">无任何上下级关系</div>
-              </div>
-              <div className="mcard">
-                <div className="l">有下级可递归</div>
-                <div className="n">{stats.byAxis.children.toLocaleString()}</div>
-                <div className="s">占 {pct(stats.byAxis.children)}%</div>
-              </div>
-              <div className="mcard">
-                <div className="l">关联质量</div>
-                <div className="n" style={{ color: stats.nameFallback > 0 ? '#b45309' : '#047857' }}>
-                  {(stats.idJoin + stats.nameFallback) > 0
-                    ? `${Math.round((stats.idJoin / (stats.idJoin + stats.nameFallback)) * 100)}%`
-                    : '—'}
-                </div>
-                <div className="s">
-                  数字外键 {stats.idJoin} 条
-                  {stats.nameFallback > 0 && ` · 降级 ${stats.nameFallback} 条`}
-                </div>
-              </div>
-              <div className="mcard">
-                <div className="l">多源观测机器</div>
-                <div className="n" style={{ color: stats.multiSourceHosts > 0 ? '#b45309' : undefined }}>
-                  {stats.multiSourceHosts.toLocaleString()}
-                </div>
-                <div className="s">被多台交换机同时观测，接入点不唯一</div>
-              </div>
-            </div>
-
             {graph.gaps.length > 0 && (
               <div className="notice">
                 {graph.gaps.map((g, i) => <div key={i}>⚠ {g}</div>)}
@@ -361,6 +422,7 @@ export default function CiRelationsPage() {
                       <th>类型</th>
                       <th>名称</th>
                       <th>管理 IP</th>
+                      <th>OS / 电源</th>
                       <th>下级</th>
                       <th>上级</th>
                       <th>关系轴</th>
@@ -379,6 +441,11 @@ export default function CiRelationsPage() {
                             {n.dup && <span className="badge r" style={{ marginLeft: 6 }}>残渣</span>}
                           </td>
                           <td style={{ fontFamily: 'monospace', fontSize: 11.5 }}>{n.ip ?? '—'}</td>
+                          <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={n.osFamily ? `${n.osFamily}${n.osVersion ? ` ${n.osVersion}` : ''}` : (n.powerState ?? '')}>
+                            {n.osFamily
+                              ? `${n.osFamily}${n.osVersion ? ` ${n.osVersion}` : ''}`
+                              : (n.powerState ?? '—')}
+                          </td>
                           <td>{n.children || '—'}</td>
                           <td>{n.parents || '—'}</td>
                           <td>
@@ -411,7 +478,7 @@ export default function CiRelationsPage() {
                       );
                     })}
                     {pageRows.length === 0 && (
-                      <tr><td colSpan={8} style={{ color: '#6b7280' }}>没有匹配的 CI</td></tr>
+                      <tr><td colSpan={9} style={{ color: '#6b7280' }}>没有匹配的 CI</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -583,6 +650,13 @@ function NodeRelations({
         {node?.name ?? nodeKey}
         <span className="badge b" style={{ marginLeft: 8 }}>{CLASS_LABEL[node?.class ?? ''] ?? node?.class}</span>
         {node?.ip && <span className="badge" style={{ marginLeft: 6, fontFamily: 'monospace' }}>{node.ip}</span>}
+        {node?.osFamily && (
+          <span className="badge g" style={{ marginLeft: 6 }}>
+            OS {node.osFamily}{node.osVersion ? ` ${node.osVersion}` : ''}
+          </span>
+        )}
+        {node?.powerState && <span className="badge" style={{ marginLeft: 6 }}>电源 {node.powerState}</span>}
+        {node?.brand && <span className="badge" style={{ marginLeft: 6 }}>{node.brand}{node.model ? ` ${node.model}` : ''}</span>}
         {isolated && <span className="badge r" style={{ marginLeft: 6 }}>孤立：无任何关系</span>}
       </div>
 

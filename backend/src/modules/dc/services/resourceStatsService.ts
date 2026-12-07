@@ -31,6 +31,8 @@ import { logger } from '../../../utils/logger';
 export interface CountItem {
   name: string;
   count: number;
+  /** 原始 iTop 类名（仅 types 分布使用，供前端跳转到 CI 明细按类筛选） */
+  class?: string;
 }
 
 export interface ResourceStats {
@@ -662,22 +664,26 @@ export async function buildResourceStats(force = false): Promise<ResourceStats> 
 
   const typeList: CountItem[] = [...typeCounts.entries()]
     .filter(([cls]) => cls !== 'FunctionalCI')
-    .map(([cls, count]) => ({ name: CLASS_LABELS[cls] ?? cls, count }))
+    .map(([cls, count]) => ({ name: CLASS_LABELS[cls] ?? cls, count, class: cls }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
 
   // 主类型不足时把已知类补进去（FunctionalCI 查询失败时的兜底）
-  const ensureType = (label: string, count: number) => {
+  const ensureType = (label: string, count: number, cls: string) => {
     const found = typeList.find(t => t.name === label);
-    if (found) found.count = Math.max(found.count, count);
-    else typeList.push({ name: label, count });
+    if (found) {
+      found.count = Math.max(found.count, count);
+      if (!found.class) found.class = cls;
+    } else {
+      typeList.push({ name: label, count, class: cls });
+    }
   };
-  ensureType('物理服务器', cleanServers.length);
-  ensureType('虚拟机', cleanVms.length);
-  ensureType('数据库实例', dbServers.length);
-  ensureType('网络设备', cleanNetwork.length);
-  ensureType('存储系统', cleanStorage.length);
-  ensureType('存储卷 / LUN', cleanVolumes.length);
-  ensureType('虚拟化宿主', hypervisors.length);
+  ensureType('物理服务器', cleanServers.length, 'Server');
+  ensureType('虚拟机', cleanVms.length, 'VirtualMachine');
+  ensureType('数据库实例', dbServers.length, 'DBServer');
+  ensureType('网络设备', cleanNetwork.length, 'NetworkDevice');
+  ensureType('存储系统', cleanStorage.length, 'StorageSystem');
+  ensureType('存储卷 / LUN', cleanVolumes.length, 'LogicalVolume');
+  ensureType('虚拟化宿主', hypervisors.length, 'Hypervisor');
   typeList.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
 
   // CMDB 对象总数以类型分布为准：LogicalVolume / Hypervisor 等类不是

@@ -12,11 +12,12 @@
  *   5. 数据缺口显式列出（覆盖率、未采集项），不让 0 看起来像真实值。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert, Button, Card, Col, Empty, Progress, Row, Segmented, Spin, Statistic, Tag,
 } from 'antd';
 import {
-  Activity, Boxes, Cpu, Database, HardDrive, Layers, Network, RefreshCw,
+  Activity, Boxes, Cpu, Database, GitBranch, HardDrive, Layers, Network, RefreshCw,
   Server, ShieldCheck, Waves,
 } from 'lucide-react';
 import api from '../../lib/api';
@@ -25,6 +26,28 @@ import CiRelationsPage from './CiRelationsPage';
 interface CountItem {
   name: string;
   count: number;
+  /** 原始 iTop 类名（types 分布用，点击可跳到 CI 明细按类筛选） */
+  class?: string;
+}
+
+/** /dc/ci-relations?summary=1 的统计（用于「CI 关系总览」6 张卡） */
+interface RelStats {
+  totalRaw: number;
+  total: number;
+  osNodes: number;
+  dupCount: number;
+  isolated: number;
+  byAxis: Record<string, number>;
+  byClass: Record<string, number>;
+  idJoin: number;
+  nameFallback: number;
+  multiSourceHosts: number;
+}
+
+interface RelSummary {
+  generatedAt: string;
+  stats: RelStats;
+  gaps: string[];
 }
 
 interface ResourceStats {
@@ -72,24 +95,32 @@ interface ResourceStats {
   gaps: string[];
 }
 
-/** 横向占比条：名称 + 数值 + 进度条（max 归一） */
+/** 横向占比条：名称 + 数值 + 进度条（max 归一）。onItemClick 用于下钻 CI 明细。 */
 function BarList({
-  items, max, empty = '暂无数据', color = '#3b82f6', unit = '',
+  items, max, empty = '暂无数据', color = '#3b82f6', unit = '', onItemClick,
 }: {
   items: CountItem[];
   max?: number;
   empty?: string;
   color?: string;
   unit?: string;
+  onItemClick?: (item: CountItem) => void;
 }) {
   if (!items.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} />;
   const top = max ?? Math.max(...items.map(i => i.count), 1);
   return (
     <div className="space-y-2.5">
       {items.map(item => (
-        <div key={item.name}>
+        <div
+          key={item.name}
+          onClick={onItemClick ? () => onItemClick(item) : undefined}
+          className={onItemClick
+            ? 'group cursor-pointer rounded-md -mx-1 px-1 py-0.5 transition-colors hover:bg-blue-50/70 dark:hover:bg-blue-500/10'
+            : undefined}
+          title={onItemClick ? '查看该统计条目的 CI 关系明细' : undefined}
+        >
           <div className="flex items-center justify-between text-sm mb-1">
-            <span className="truncate pr-2 text-text-primary" title={item.name}>{item.name}</span>
+            <span className="truncate pr-2 text-text-primary group-hover:text-blue-600 dark:group-hover:text-blue-400" title={item.name}>{item.name}</span>
             <span className="font-medium text-text-secondary tabular-nums shrink-0">{item.count}{unit}</span>
           </div>
           <Progress
@@ -152,20 +183,60 @@ function SourceTag({ stats }: { stats: ResourceStats }) {
   );
 }
 
+type WorkbenchTab = 'stats' | 'relations';
+
+/** `CentOS 7` / `Windows server 2012` / `Linux（版本未采集）` → family + version */
+function splitOsVersion(name: string, families: string[]): { family?: string; version?: string } {
+  const missing = '（版本未采集）';
+  if (name.endsWith(missing)) {
+    return { family: name.slice(0, -missing.length) };
+  }
+  const fam = [...families]
+    .sort((a, b) => b.length - a.length)
+    .find(f => name === f || name.startsWith(f + ' '));
+  if (!fam) return {};
+  const version = name.slice(fam.length).trim();
+  return { family: fam, version: version || undefined };
+}
+
+/** 数据库形态中文标签 → iTop/cipipe 原始值（CI 图里存的是原始值） */
+const DB_TOPO_VALUE: Record<string, string> = {
+  'RAC 成员': 'rac-member',
+  '独立实例': 'standalone',
+  '本地单点': 'local-only',
+  '未归类': 'unknown',
+};
+
+/** 关系图里实际有的类（点击类型分布时只对这些生效，避免跳到空结果） */
+const GRAPH_CLASSES = new Set([
+  'Server', 'Hypervisor', 'VirtualMachine', 'DBServer', 'DBCluster',
+  'NetworkDevice', 'StorageSystem', 'Rack', 'Location', 'PDU', 'UPS',
+  'LogicalVolume', 'AppService',
+]);
+
 export default function WorkbenchStatsPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const tab: WorkbenchTab = searchParams.get('tab') === 'relations' ? 'relations' : 'stats';
+
   const [stats, setStats] = useState<ResourceStats | null>(null);
+  const [relSummary, setRelSummary] = useState<RelSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'stats' | 'relations'>('stats');
   const [showGaps, setShowGaps] = useState(true);
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get('/dc/resource-stats', { params: refresh ? { refresh: 1 } : undefined });
-      const data = (res as unknown as { data?: ResourceStats }).data ?? (res as unknown as ResourceStats);
+      const [statsRes, relRes] = await Promise.all([
+        api.get('/dc/resource-stats', { params: refresh ? { refresh: 1 } : undefined }),
+        api.get('/dc/ci-relations', { params: { summary: 1, ...(refresh ? { refresh: 1 } : {}) } }),
+      ]);
+      const data = (statsRes as unknown as { data?: ResourceStats }).data ?? (statsRes as unknown as ResourceStats);
       setStats(data ?? null);
+      const rel = (relRes as unknown as { data?: RelSummary }).data ?? (relRes as unknown as RelSummary);
+      setRelSummary(rel ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : '加载资源统计失败');
     } finally {
@@ -176,6 +247,21 @@ export default function WorkbenchStatsPage() {
   useEffect(() => {
     if (tab === 'stats' && !stats) void load(false);
   }, [tab, stats, load]);
+
+  const changeTab = useCallback((v: string) => {
+    if (v === 'relations') navigate('/workbench?tab=relations');
+    else navigate('/workbench?tab=stats');
+  }, [navigate]);
+
+  /** 从统计条目下钻到「CI 关系明细」，带上过滤条件（URL 可收藏/分享） */
+  const openRelations = useCallback((params: Record<string, string | number | undefined>, title?: string) => {
+    const q = new URLSearchParams({ tab: 'relations' });
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== '') q.set(k, String(v));
+    }
+    if (title) q.set('title', title);
+    navigate(`/workbench?${q.toString()}`);
+  }, [navigate]);
 
   const vmParts = useMemo(() => {
     const p = stats?.power.virtualMachines;
@@ -198,6 +284,13 @@ export default function WorkbenchStatsPage() {
     ];
   }, [stats]);
 
+  const relStats = relSummary?.stats;
+  const relQuality = relStats && (relStats.idJoin + relStats.nameFallback) > 0
+    ? Math.round((relStats.idJoin / (relStats.idJoin + relStats.nameFallback)) * 100)
+    : null;
+  const recursiveSources = relStats?.byAxis?.children ?? 0;
+  const osFamilies = stats?.os.families.map(f => f.name).filter(n => n !== '未采集') ?? [];
+
   return (
     <div className="p-4 md:p-6 max-w-[1800px] mx-auto">
       {/* 页头 */}
@@ -214,7 +307,7 @@ export default function WorkbenchStatsPage() {
         <div className="flex items-center gap-2 shrink-0">
           <Segmented
             value={tab}
-            onChange={v => setTab(v as 'stats' | 'relations')}
+            onChange={v => changeTab(String(v))}
             options={[
               { label: '资源统计', value: 'stats' },
               { label: 'CI 关系明细', value: 'relations' },
@@ -270,31 +363,87 @@ export default function WorkbenchStatsPage() {
                 />
               )}
 
-              {/* 关键资源数量 */}
+              {/* CI 关系总览（2026-12-07：从「CI 关系明细」移回资源统计） */}
+              <div className="flex items-center gap-2 mb-2 mt-1">
+                <GitBranch size={15} className="text-blue-500" />
+                <span className="text-sm font-medium text-text-primary">CI 关系总览</span>
+                <span className="text-xs text-text-tertiary">点击任意指标可下钻到 CI 关系明细</span>
+              </div>
+              <Row gutter={[12, 12]} className="mb-4">
+                {[
+                  {
+                    key: 'total', label: '真实 CI 总数', value: relStats?.total,
+                    sub: relStats ? `iTop 原始 ${relStats.totalRaw} 条${relStats.osNodes ? ` · OS 层另计 ${relStats.osNodes}` : ''}` : '加载中…',
+                    color: '', onClick: () => openRelations({}, '全部 CI'),
+                  },
+                  {
+                    key: 'dup', label: '同步残渣', value: relStats?.dupCount,
+                    sub: relStats ? `${Math.round((relStats.dupCount / Math.max(1, relStats.totalRaw)) * 100)}% 为 __DUP_* 重复对象` : '加载中…',
+                    color: relStats && relStats.dupCount > 0 ? 'text-amber-600' : '',
+                    onClick: () => openRelations({ dup: 1 }, '同步残渣'),
+                  },
+                  {
+                    key: 'isolated', label: '孤立对象', value: relStats?.isolated,
+                    sub: '无任何上下级关系',
+                    color: relStats && relStats.isolated > 0 ? 'text-red-600' : 'text-emerald-600',
+                    onClick: () => openRelations({ isolated: 1 }, '孤立对象'),
+                  },
+                  {
+                    key: 'children', label: '有下级可递归', value: recursiveSources,
+                    sub: relStats && relStats.total ? `占 ${Math.round((recursiveSources / relStats.total) * 1000) / 10}%` : '加载中…',
+                    color: '', onClick: () => openRelations({ hasChildren: 1 }, '有下级可递归'),
+                  },
+                  {
+                    key: 'quality', label: '关联质量',
+                    value: relQuality === null ? null : `${relQuality}%`,
+                    sub: relStats ? `数字外键 ${relStats.idJoin} 条${relStats.nameFallback ? ` · 降级 ${relStats.nameFallback}` : ''}` : '加载中…',
+                    color: relStats && relStats.nameFallback > 0 ? 'text-amber-600' : 'text-emerald-600',
+                    onClick: () => openRelations({}, '关联质量'),
+                  },
+                  {
+                    key: 'multi', label: '多源观测机器', value: relStats?.multiSourceHosts,
+                    sub: '被多台交换机同时观测，接入点不唯一',
+                    color: relStats && relStats.multiSourceHosts > 0 ? 'text-amber-600' : '',
+                    onClick: () => openRelations({ multiSource: 1 }, '多源观测机器'),
+                  },
+                ].map(c => (
+                  <Col key={c.key} xs={12} sm={8} lg={4}>
+                    <Card size="small" hoverable onClick={c.onClick} className="cursor-pointer h-full">
+                      <div className="text-xs text-text-secondary">{c.label}</div>
+                      <div className={`text-2xl font-semibold mt-1 tabular-nums ${c.color || 'text-text-primary'}`}>
+                        {c.value === null || c.value === undefined ? '—' : c.value}
+                      </div>
+                      <div className="text-[11px] text-text-tertiary mt-1 leading-snug">{c.sub}</div>
+                    </Card>
+                  </Col>
+                ))}
+              </Row>
+
+              {/* 关键资源数量（点击按 iTop 类下钻） */}
               <Row gutter={[12, 12]} className="mb-4">
                 <Col xs={12} sm={8} lg={6} xl={3}>
-                  <Card size="small"><Statistic title="CMDB 对象" value={stats.totals.ci} prefix={<Boxes size={14} />} /></Card>
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({}, '全部 CI')}><Statistic title="CMDB 对象" value={stats.totals.ci} prefix={<Boxes size={14} />} /></Card>
                 </Col>
                 <Col xs={12} sm={8} lg={6} xl={3}>
-                  <Card size="small"><Statistic title="物理服务器" value={stats.totals.servers} prefix={<Server size={14} />} /></Card>
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({ class: 'Server' }, '物理服务器')}><Statistic title="物理服务器" value={stats.totals.servers} prefix={<Server size={14} />} /></Card>
                 </Col>
                 <Col xs={12} sm={8} lg={6} xl={3}>
-                  <Card size="small"><Statistic title="虚拟机" value={stats.totals.virtualMachines} prefix={<Cpu size={14} />} /></Card>
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({ class: 'VirtualMachine' }, '虚拟机')}><Statistic title="虚拟机" value={stats.totals.virtualMachines} prefix={<Cpu size={14} />} /></Card>
                 </Col>
                 <Col xs={12} sm={8} lg={6} xl={3}>
-                  <Card size="small"><Statistic title="数据库实例" value={stats.totals.databases} prefix={<Database size={14} />} /></Card>
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({ class: 'DBServer' }, '数据库实例')}><Statistic title="数据库实例" value={stats.totals.databases} prefix={<Database size={14} />} /></Card>
                 </Col>
                 <Col xs={12} sm={8} lg={6} xl={3}>
-                  <Card size="small"><Statistic title="网络设备" value={stats.totals.networkDevices} prefix={<Network size={14} />} /></Card>
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({ class: 'NetworkDevice' }, '网络设备')}><Statistic title="网络设备" value={stats.totals.networkDevices} prefix={<Network size={14} />} /></Card>
                 </Col>
                 <Col xs={12} sm={8} lg={6} xl={3}>
-                  <Card size="small"><Statistic title="存储卷 / LUN" value={stats.totals.volumes} prefix={<HardDrive size={14} />} /></Card>
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({ class: 'LogicalVolume' }, '存储卷 / LUN')}><Statistic title="存储卷 / LUN" value={stats.totals.volumes} prefix={<HardDrive size={14} />} /></Card>
                 </Col>
                 <Col xs={12} sm={8} lg={6} xl={3}>
-                  <Card size="small"><Statistic title="存储系统" value={stats.totals.storageSystems} prefix={<Waves size={14} />} /></Card>
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({ class: 'StorageSystem' }, '存储系统')}><Statistic title="存储系统" value={stats.totals.storageSystems} prefix={<Waves size={14} />} /></Card>
                 </Col>
                 <Col xs={12} sm={8} lg={6} xl={3}>
-                  <Card size="small"><Statistic title="虚拟化宿主" value={stats.totals.hypervisors} prefix={<Layers size={14} />} /></Card>
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({ class: 'Hypervisor' }, '虚拟化宿主')}><Statistic title="虚拟化宿主" value={stats.totals.hypervisors} prefix={<Layers size={14} />} /></Card>
                 </Col>
               </Row>
 
@@ -319,7 +468,7 @@ export default function WorkbenchStatsPage() {
                   </Card>
                 </Col>
                 <Col xs={12} md={6}>
-                  <Card size="small">
+                  <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({ class: 'DBCluster' }, '数据库集群')}>
                     <Statistic title="数据库集群" value={stats.totals.dbClusters} prefix={<Database size={14} />} />
                     <div className="text-xs text-text-tertiary mt-1">实例 {stats.totals.databases} 个</div>
                   </Card>
@@ -385,11 +534,26 @@ export default function WorkbenchStatsPage() {
                         <div className="text-sm font-medium mb-2">大类</div>
                         <BarList items={stats.os.classes} max={stats.os.classes[0]?.count} color="#6366f1" />
                         <div className="text-sm font-medium mt-5 mb-2">发行版 / OSFamily</div>
-                        <BarList items={stats.os.families.filter(f => f.name !== '未采集')} max={stats.os.families[0]?.count} color="#0ea5e9" empty="无已采集 OS" />
+                        <BarList
+                          items={stats.os.families.filter(f => f.name !== '未采集')}
+                          max={stats.os.families[0]?.count}
+                          color="#0ea5e9"
+                          empty="无已采集 OS"
+                          onItemClick={item => openRelations({ osFamily: item.name }, `OS 发行版：${item.name}`)}
+                        />
                       </Col>
                       <Col span={12}>
                         <div className="text-sm font-medium mb-2">具体版本（Top 12）</div>
-                        <BarList items={stats.os.versions.slice(0, 12)} max={stats.os.versions[0]?.count} color="#22c55e" empty="无版本数据" />
+                        <BarList
+                          items={stats.os.versions.slice(0, 12)}
+                          max={stats.os.versions[0]?.count}
+                          color="#22c55e"
+                          empty="无版本数据"
+                          onItemClick={item => {
+                            const { family, version } = splitOsVersion(item.name, osFamilies);
+                            openRelations({ osFamily: family, osVersion: version }, `OS 版本：${item.name}`);
+                          }}
+                        />
                       </Col>
                     </Row>
                   </Card>
@@ -447,7 +611,16 @@ export default function WorkbenchStatsPage() {
                       </Col>
                       <Col span={12}>
                         <div className="text-sm font-medium mb-2">厂商</div>
-                        <BarList items={stats.network.byVendor} color="#06b6d4" empty="未采集厂商" />
+                        <BarList
+                          items={stats.network.byVendor}
+                          color="#06b6d4"
+                          empty="未采集厂商"
+                          onItemClick={item => {
+                            if (item.name !== '未采集') {
+                              openRelations({ class: 'NetworkDevice', brand: item.name }, `网络厂商：${item.name}`);
+                            }
+                          }}
+                        />
                       </Col>
                     </Row>
                   </Card>
@@ -461,7 +634,12 @@ export default function WorkbenchStatsPage() {
                     extra={<span className="text-xs text-text-tertiary">存储系统 {stats.storage.systems} · 卷 {stats.storage.volumes} · 挂载关系 {stats.storage.volumeMounts}</span>}
                   >
                     <div className="text-sm font-medium mb-2">卷最多的存储系统（Top 10）</div>
-                    <BarList items={stats.storage.topSystems} color="#8b5cf6" empty="暂无卷数据" />
+                    <BarList
+                      items={stats.storage.topSystems}
+                      color="#8b5cf6"
+                      empty="暂无卷数据"
+                      onItemClick={item => openRelations({ class: 'StorageSystem', keyword: item.name }, `存储系统：${item.name}`)}
+                    />
                     {stats.storage.systemsWithoutVolumes > 0 && (
                       <div className="mt-3 text-xs text-amber-600 dark:text-amber-400">
                         另有 {stats.storage.systemsWithoutVolumes} 个存储系统未关联任何卷（采集/建模缺口）
@@ -478,7 +656,12 @@ export default function WorkbenchStatsPage() {
                     extra={<span className="text-xs text-text-tertiary">宿主 {stats.virtualization.hypervisors} · 无宿主 VM {stats.virtualization.vmsWithoutHost}</span>}
                   >
                     <div className="text-sm font-medium mb-2">承载虚拟机最多的宿主（Top 10）</div>
-                    <BarList items={stats.virtualization.topHosts} color="#ec4899" empty="暂无宿主归属数据" />
+                    <BarList
+                      items={stats.virtualization.topHosts}
+                      color="#ec4899"
+                      empty="暂无宿主归属数据"
+                      onItemClick={item => openRelations({ host: item.name }, `虚拟化宿主：${item.name}`)}
+                    />
                   </Card>
                 </Col>
 
@@ -492,7 +675,11 @@ export default function WorkbenchStatsPage() {
                     <Row gutter={16}>
                       <Col span={12}>
                         <div className="text-sm font-medium mb-2">拓扑形态</div>
-                        <BarList items={stats.database.byTopology} color="#3b82f6" />
+                        <BarList
+                          items={stats.database.byTopology}
+                          color="#3b82f6"
+                          onItemClick={item => openRelations({ dbTopology: DB_TOPO_VALUE[item.name] ?? item.name }, `数据库形态：${item.name}`)}
+                        />
                       </Col>
                       <Col span={12}>
                         <div className="text-sm font-medium mb-2">实例最多的集群（Top 10）</div>
@@ -506,14 +693,21 @@ export default function WorkbenchStatsPage() {
                 <Col span={24}>
                   <Card size="small" title={<span className="flex items-center gap-2"><Boxes size={15} /> CMDB 对象类型分布</span>}>
                     <Row gutter={[8, 8]}>
-                      {stats.types.map(item => (
-                        <Col key={item.name} xs={12} sm={8} md={6} lg={4} xl={3}>
-                          <div className="rounded-lg border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
-                            <div className="text-xs text-text-tertiary truncate" title={item.name}>{item.name}</div>
-                            <div className="text-lg font-semibold text-text-primary tabular-nums">{item.count}</div>
-                          </div>
-                        </Col>
-                      ))}
+                      {stats.types.map(item => {
+                        const clickable = Boolean(item.class && GRAPH_CLASSES.has(item.class));
+                        return (
+                          <Col key={item.name} xs={12} sm={8} md={6} lg={4} xl={3}>
+                            <div
+                              className={`rounded-lg border border-slate-200/70 dark:border-slate-700/70 px-3 py-2 ${clickable ? 'cursor-pointer transition-colors hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-500/10' : ''}`}
+                              onClick={clickable ? () => openRelations({ class: item.class }, `类型：${item.name}`) : undefined}
+                              title={clickable ? '查看该类型的 CI 关系明细' : undefined}
+                            >
+                              <div className="text-xs text-text-tertiary truncate" title={item.name}>{item.name}</div>
+                              <div className="text-lg font-semibold text-text-primary tabular-nums">{item.count}</div>
+                            </div>
+                          </Col>
+                        );
+                      })}
                     </Row>
                   </Card>
                 </Col>

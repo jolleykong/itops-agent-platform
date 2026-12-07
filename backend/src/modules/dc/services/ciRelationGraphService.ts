@@ -87,6 +87,11 @@ export interface RelNode {
    */
   osFamily?: string;
   osVersion?: string;
+  /** 品牌 / 型号（Server / NetworkDevice / StorageSystem），供按厂商筛选 */
+  brand?: string;
+  model?: string;
+  /** 虚拟机电源态（iTop power_state）：running / stopped / suspended / unknown */
+  powerState?: string;
   /**
    * 数据库实例的拓扑形态（cipipe 派生，2026-11-29，dbclusters.classify）
    *
@@ -393,20 +398,32 @@ export async function buildRelationGraph(includeDup = false, force = false): Pro
       continue;
     }
     const key = nodeKey(r.class, r.name);
-    // OS 属性（方案 A）：iTop 的 Server 对象自带 osfamily_name / osversion_name
-    // （由 fieldsForClass 请求，值来自 cipipe 治理后写入的 osfamily_id/osversion_id）。
-    // 只有 Server 类有这个字段 —— 交换机/存储/DB 实例没有，不该有。
+    // OS 属性（方案 A）：iTop 的 Server / VirtualMachine 自带
+    // osfamily_name / osversion_name（由 fieldsForClass 请求，值来自 cipipe
+    // 治理后写入的 osfamily_id/osversion_id）。交换机/存储/DB 实例没有这两个字段，
+    // 不该有。VM 的 osversion_name + power_state 是 2026-12-07 为「统计条目可
+    // 下钻到 CI 明细」补的。
     const node: RelNode = {
       key, id: r.id, class: r.class, name: r.name, ip: r.ip, status: r.status,
       dup: isDupResidue(r.name), children: 0, parents: 0, axes: [], dims: {},
     };
-    if (r.class === 'Server') {
+    if (r.class === 'Server' || r.class === 'VirtualMachine') {
       const fam = fieldStr(r.fields, 'osfamily_name');
       const ver = fieldStr(r.fields, 'osversion_name');
       if (fam) {
         node.osFamily = fam;
         node.osVersion = ver;
       }
+    }
+    if (r.class === 'VirtualMachine') {
+      const pw = fieldStr(r.fields, 'power_state');
+      if (pw) node.powerState = pw;
+    }
+    if (r.class === 'Server' || r.class === 'NetworkDevice' || r.class === 'StorageSystem') {
+      const brand = fieldStr(r.fields, 'brand_name');
+      const model = fieldStr(r.fields, 'model_name');
+      if (brand) node.brand = brand;
+      if (model) node.model = model;
     }
     if (r.class === 'DBServer') {
       // 拓扑形态：让单点/本机/待确认的实例在图上也有身份标签，
