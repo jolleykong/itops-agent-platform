@@ -33,6 +33,7 @@
 | `projects/itops-fork` | aiops 平台后端与前端 | main → github.com:jolleykong/itops-agent-platform |
 | `projects/iTop` | iTop 定制（纯 CMDB 裁剪、db 外置） | kk-dev |
 | `projects/cipipe` | CI 治理与快照（Python 3.13 venv） | main |
+| `projects/zabbixdashboard` | Zabbix 可视化监控巡检平台（Vue 3 + FastAPI），功能移植目标仓库；只推原仓库，不推 GitHub | ky_explore → git-inner.cpgroupcloud.com:devops/zabbixdashboard |
 
 ## 称谓映射与歧义处理
 
