@@ -34,11 +34,7 @@ export default function DataCenterManage({ initialTab = 'overview' }: { initialT
     {
       key: 'board',
       label: <span><Monitor size={14} className="inline mr-1" />机房看板</span>,
-      children: (
-        <div style={{ height: 'calc(100vh - 190px)', minHeight: 520 }}>
-          <DataRoomView />
-        </div>
-      ),
+      children: <DataRoomView />,
     },
     {
       key: 'overview',

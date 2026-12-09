@@ -17,6 +17,8 @@ interface Room2DViewProps {
   onRackClick: (rackId: string) => void;
   selectedRackId?: string | null;
   scheme: DcScheme;
+  /** 嵌入卡片时使用紧凑内边距（不再为深色悬浮层预留空间） */
+  embedded?: boolean;
 }
 
 /** 每排机柜数（与历史 3D 布局一致，便于与既有台账对照） */
@@ -47,7 +49,7 @@ const CARD_CSS = `
 .rack-card.is-warn .rack-name { color: var(--c-danger); }
 `;
 
-function Room2DView({ racks, onRackClick, selectedRackId, scheme }: Room2DViewProps) {
+function Room2DView({ racks, onRackClick, selectedRackId, scheme, embedded = false }: Room2DViewProps) {
   /** 按序号每 8 台分一排 */
   const rows = useMemo(() => {
     const groups: Rack3D[][] = [];
@@ -69,7 +71,13 @@ function Room2DView({ racks, onRackClick, selectedRackId, scheme }: Room2DViewPr
   return (
     <div
       className="absolute inset-0 overflow-y-auto overflow-x-hidden"
-      style={{ paddingLeft: '21%', paddingRight: 20, paddingTop: 128, paddingBottom: 100, ...vars }}
+      style={{
+        paddingLeft: embedded ? 12 : '21%',
+        paddingRight: embedded ? 12 : 20,
+        paddingTop: embedded ? 8 : 128,
+        paddingBottom: embedded ? 8 : 100,
+        ...vars,
+      }}
     >
       <style>{CARD_CSS}</style>
 
