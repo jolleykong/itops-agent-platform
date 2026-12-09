@@ -1,8 +1,8 @@
 /**
- * iTop CMDB 同步配置页面
+ * cipipe CMDB 数据源配置页面
  *
  * 作为"系统设置"的一个 tab，提供：
- *   1. iTop 连接配置（API 地址、认证、同步开关、间隔）
+ *   1. cipipe 连接配置（API 地址、认证、同步开关、间隔）
  *   2. 测试连接
  *   3. 同步状态面板（各 CI 类型的同步时间/数量）
  *   4. 手动触发同步
@@ -234,10 +234,11 @@ export default function ITopSyncSettings() {
       <div>
         <h3 className="text-lg font-semibold text-text-primary mb-2 flex items-center gap-2">
           <Database className="w-5 h-5" />
-          iTop CMDB 同步
+          cipipe CMDB 数据源
         </h3>
         <p className="text-sm text-text-secondary">
-          对接 iTop CMDB 系统，自动同步机房、机柜、服务器和网络设备资产信息
+          aiops 的 CMDB 读取统一走 cipipe（唯一权威），同步机房、机柜、服务器和网络设备资产信息；
+          iTop 仅作只读归档，不再参与读写。
         </p>
       </div>
 
@@ -246,17 +247,17 @@ export default function ITopSyncSettings() {
         {/* API 地址 */}
         <div>
           <label className="block text-sm font-medium text-text-primary mb-1.5">
-            iTop API 地址 <span className="text-status-failed">*</span>
+            cipipe API 地址 <span className="text-status-failed">*</span>
           </label>
           <input
             type="text"
             value={config.apiBase}
             onChange={(e) => setConfig({ ...config, apiBase: e.target.value })}
-            placeholder="http://itop.example.com/webservices/rest.php"
+            placeholder="http://cipipe-api:8080/webservices/rest.php"
             className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/40"
           />
           <p className="text-xs text-text-tertiary mt-1">
-            iTop REST/JSON API 的完整 URL（通常以 /webservices/rest.php 结尾）
+            cipipe 只读 API 的完整 URL（以 /webservices/rest.php 结尾；容器内默认 http://cipipe-api:8080）
           </p>
         </div>
 
@@ -287,7 +288,7 @@ export default function ITopSyncSettings() {
               type="password"
               value={authToken}
               onChange={(e) => setAuthToken(e.target.value)}
-              placeholder={config.tokenConfigured ? '••••••（已保存，输入新值可替换）' : '输入 iTop 登录密码或 Token'}
+              placeholder={config.tokenConfigured ? '••••••（已保存，输入新值可替换）' : '输入 cipipe 认证 Token'}
               className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
           </div>
@@ -363,7 +364,7 @@ export default function ITopSyncSettings() {
               </span>
             </div>
             <p className="text-xs text-text-tertiary mt-1">
-              iTop 使用内部 CA/自签名证书时需关闭(默认)
+              cipipe 使用内部 CA/自签名证书时需关闭(默认)
             </p>
           </div>
 

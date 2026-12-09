@@ -295,14 +295,15 @@ export function registerAllServices(): void {
   container.register(
     'itopSyncService',
     () => {
-      // 只有在配置启用时才自动启动
-      const enabled = settingsRepository.getValue('ITOP_SYNC_ENABLED') === 'true';
+      // 只有在配置启用时才自动启动（CIPIPE_* 优先，ITOP_* 仅迁移期回退）
+      const enabled = (settingsRepository.getValue('CIPIPE_SYNC_ENABLED')
+        ?? settingsRepository.getValue('ITOP_SYNC_ENABLED')) === 'true';
       if (enabled) {
         itopSyncService.startSync();
         // 机柜缓存刷新（60s / 1 次 OQL）：看板只读缓存，不直连 iTop
         itopSyncService.startRackCacheRefresh(60);
       } else {
-        logger.info('[itopSyncService] CMDB 同步未启用（ITOP_SYNC_ENABLED != true）');
+        logger.info('[itopSyncService] CMDB 同步未启用（CIPIPE_SYNC_ENABLED != true）');
       }
       return itopSyncService;
     },

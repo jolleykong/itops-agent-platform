@@ -135,6 +135,7 @@ import v068DcRackCacheMeta from './v068_dc_rack_cache_meta';
 import v069CmdbSyncLogTimestampDatetime from './v069_cmdb_sync_log_timestamp_datetime';
 // === 用户多租户作用域 v070 ===
 import v070UserScope from './v070_user_scope';
+import v071CipipeDatasource from './v071_cipipe_datasource';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -409,6 +410,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v069CmdbSyncLogTimestampDatetime,
   // v070: users.is_platform_admin + user_org/user_tenant
   v070UserScope,
+  // v071: CMDB 数据源 ITOP_* -> CIPIPE_*
+  v071CipipeDatasource,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {

@@ -89,6 +89,24 @@ function isRetryableError(error: unknown): boolean {
   return msg.includes('socket hang up');
 }
 
+/**
+ * cipipe CMDB 地址：CIPIPE_API_BASE（可带或不带 /webservices/rest.php）
+ * > ITOP_API_BASE（迁移期回退）> 环境变量 > 容器网络默认值。
+ */
+export function getCipipeApiUrl(): string {
+  const configured = settingsRepository.getValue('CIPIPE_API_BASE')
+    ?? settingsRepository.getValue('ITOP_API_BASE')
+    ?? process.env.CIPIPE_API_BASE
+    ?? '';
+  const base = configured.trim();
+  if (!base) {
+    return 'http://cipipe-api:8080/webservices/rest.php';
+  }
+  return base.includes('/webservices/rest.php')
+    ? base
+    : `${base.replace(/\/$/, '')}/webservices/rest.php`;
+}
+
 class ITopClient {
   private config: ITopClientConfig | null = null;
 
@@ -97,17 +115,24 @@ class ITopClient {
    * 在每次 API 调用前动态加载，支持热更新
    */
   private loadConfig(): ITopClientConfig | null {
-    const apiUrl = settingsRepository.getValue('ITOP_API_BASE');
+    // 2026-12-09：CMDB 唯一权威是 cipipe。优先 CIPIPE_*，ITOP_* 只用于迁移期回退；
+    // 都没配时默认走容器网络里的 cipipe-api，彻底不依赖 iTop 实例。
+    const apiUrl = getCipipeApiUrl();
     if (!apiUrl) {
       return null;
     }
 
-    const authUser = settingsRepository.getValue('ITOP_AUTH_USER') || 'admin';
-    const authToken = credentialService.getCredential('itop');
-    const timeoutStr = settingsRepository.getValue('ITOP_TIMEOUT_MS');
+    const authUser = settingsRepository.getValue('CIPIPE_AUTH_USER')
+      || settingsRepository.getValue('ITOP_AUTH_USER')
+      || 'aiops';
+    const authToken = credentialService.getCredential('cipipe')
+      || credentialService.getCredential('itop');
+    const timeoutStr = settingsRepository.getValue('CIPIPE_TIMEOUT_MS')
+      ?? settingsRepository.getValue('ITOP_TIMEOUT_MS');
     const timeoutMs = timeoutStr ? parseInt(timeoutStr, 10) : DEFAULT_TIMEOUT_MS;
-    // 企业内网常用自签名/内部 CA 证书，默认关闭校验（可通过 ITOP_SSL_VERIFY=true 开启）
-    const sslVerify = settingsRepository.getValue('ITOP_SSL_VERIFY') === 'true';
+    // 内部 cipipe 默认走 http；如启 https 自签名证书，可用 CIPIPE_SSL_VERIFY=true 开启校验
+    const sslVerify = (settingsRepository.getValue('CIPIPE_SSL_VERIFY')
+      ?? settingsRepository.getValue('ITOP_SSL_VERIFY')) === 'true';
 
     if (!authToken) {
       return null;
