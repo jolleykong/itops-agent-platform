@@ -75,6 +75,19 @@ const initApp = async () => {
     httpServer.listen(PORT, () => {
       logger.info(`🚀 服务已启动在 http://localhost:${PORT}`);
     });
+
+    // 预热资源工作台 / CMDB 看板缓存（后台，不阻塞启动）。
+    // 冷构建 7~20s，预热后第一个用户直接拿缓存。
+    setTimeout(() => {
+      void (async () => {
+        try {
+          const { warmReportCache } = await import('./modules/dc/services/reportCache');
+          await warmReportCache();
+        } catch (e) {
+          logger.warn(`reportCache warm failed: ${(e as Error).message}`);
+        }
+      })();
+    }, 8_000);
   } catch (error) {
     console.error('服务启动失败:', error);
     process.exit(1);

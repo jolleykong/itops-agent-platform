@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { buildHierarchy } from '../services/cmdbHierarchyService';
+import { cachedReport } from '../services/reportCache';
 import { logger } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/errorHelpers';
 
@@ -16,8 +17,10 @@ const router = Router();
 router.get('/', async (req: Request, res: Response) => {
   try {
     const force = req.query.refresh === '1' || req.query.refresh === 'true';
-    const data = await buildHierarchy(force);
-    res.json({ success: true, data });
+    const r = await cachedReport('hierarchy',
+      () => buildHierarchy(true),
+      { force, ttlMs: 10 * 60 * 1000 });
+    res.json({ success: true, data: r.data });
   } catch (error: unknown) {
     logger.error('Failed to build CMDB hierarchy:', error);
     res.status(500).json({ success: false, message: getErrorMessage(error) });

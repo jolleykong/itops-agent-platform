@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { buildRelationGraph, buildRelationSummary } from '../services/ciRelationGraphService';
+import { cachedReport } from '../services/reportCache';
 import { logger } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/errorHelpers';
 import { userRepository } from '../../../repositories';
@@ -31,20 +32,29 @@ router.get('/', async (req: Request, res: Response) => {
           // 单租户用户没有 ALL 视角：强制收窄到本组织
           const forced = scope.orgIds[0];
           const summary = req.query.summary === '1' || req.query.summary === 'true';
-          const data = summary
-            ? await buildRelationSummary(includeDup, force, forced)
-            : await buildRelationGraph(includeDup, force, forced);
-          return res.json({ success: true, data });
+          const key = `rel:${summary ? 'summary' : 'graph'}:${includeDup ? 1 : 0}:${forced}`;
+          const r = await cachedReport(key,
+            () => summary
+              ? buildRelationSummary(includeDup, true, forced)
+              : buildRelationGraph(includeDup, true, forced),
+            { force, ttlMs: 10 * 60 * 1000 });
+          return res.json({ success: true, data: r.data });
         }
       }
     }
     if (req.query.summary === '1' || req.query.summary === 'true') {
-      const data = await buildRelationSummary(includeDup, force, org);
-      res.json({ success: true, data });
+      const key = `rel:summary:${includeDup ? 1 : 0}:${org || 'all'}`;
+      const r = await cachedReport(key,
+        () => buildRelationSummary(includeDup, true, org),
+        { force, ttlMs: 10 * 60 * 1000 });
+      res.json({ success: true, data: r.data });
       return;
     }
-    const data = await buildRelationGraph(includeDup, force, org);
-    res.json({ success: true, data });
+    const key = `rel:graph:${includeDup ? 1 : 0}:${org || 'all'}`;
+    const r = await cachedReport(key,
+      () => buildRelationGraph(includeDup, true, org),
+      { force, ttlMs: 10 * 60 * 1000 });
+    res.json({ success: true, data: r.data });
   } catch (error: unknown) {
     logger.error('Failed to build CI relation graph:', error);
     res.status(500).json({ success: false, message: getErrorMessage(error) });

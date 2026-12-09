@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { buildResourceStats } from '../services/resourceStatsService';
+import { cachedReport } from '../services/reportCache';
 import { logger } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/errorHelpers';
 import { userRepository } from '../../../repositories';
@@ -29,13 +30,17 @@ router.get('/', async (req: Request, res: Response) => {
         if (!org && scope.orgIds.length === 1) {
           // 单租户用户没有 ALL 视角：强制收窄到本组织
           const forced = scope.orgIds[0];
-          const data = await buildResourceStats(force, forced);
-          return res.json({ success: true, data });
+          const r = await cachedReport(`rs:${forced}`,
+            () => buildResourceStats(true, forced),
+            { force, ttlMs: 10 * 60 * 1000 });
+          return res.json({ success: true, data: r.data });
         }
       }
     }
-    const data = await buildResourceStats(force, org);
-    res.json({ success: true, data });
+    const r = await cachedReport(`rs:${org || 'all'}`,
+      () => buildResourceStats(true, org),
+      { force, ttlMs: 10 * 60 * 1000 });
+    res.json({ success: true, data: r.data });
   } catch (error: unknown) {
     logger.error('Failed to build resource stats:', error);
     res.status(500).json({ success: false, message: getErrorMessage(error) });
