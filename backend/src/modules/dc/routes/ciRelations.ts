@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { buildRelationGraph, buildRelationSummary } from '../services/ciRelationGraphService';
 import { logger } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/errorHelpers';
+import { userRepository } from '../../../repositories';
 
 const router = Router();
 
@@ -19,6 +20,24 @@ router.get('/', async (req: Request, res: Response) => {
     const includeDup = req.query.dup === '1' || req.query.dup === 'true';
     const force = req.query.refresh === '1' || req.query.refresh === 'true';
     const org = typeof req.query.org === 'string' ? req.query.org : undefined;
+    const uid = (req as Request & { user?: { id: string } }).user?.id;
+    if (uid) {
+      const scope = userRepository.getScope(uid);
+      if (!scope.isPlatformAdmin && scope.orgIds.length > 0) {
+        if (org && !scope.orgIds.includes(org)) {
+          return res.status(403).json({ success: false, message: '无权访问该组织' });
+        }
+        if (!org && scope.orgIds.length === 1) {
+          // 单租户用户没有 ALL 视角：强制收窄到本组织
+          const forced = scope.orgIds[0];
+          const summary = req.query.summary === '1' || req.query.summary === 'true';
+          const data = summary
+            ? await buildRelationSummary(includeDup, force, forced)
+            : await buildRelationGraph(includeDup, force, forced);
+          return res.json({ success: true, data });
+        }
+      }
+    }
     if (req.query.summary === '1' || req.query.summary === 'true') {
       const data = await buildRelationSummary(includeDup, force, org);
       res.json({ success: true, data });

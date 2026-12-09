@@ -7,6 +7,9 @@ interface User {
   username: string;
   role: string;
   email: string;
+  isPlatformAdmin?: boolean;
+  orgIds?: string[];
+  tenantIds?: string[];
   passwordMustChange?: boolean;
 }
 

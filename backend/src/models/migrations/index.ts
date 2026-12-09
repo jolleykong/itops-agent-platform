@@ -133,6 +133,8 @@ import v067NetworkDeviceTypeStorage from './v067_network_device_type_storage';
 import v068DcRackCacheMeta from './v068_dc_rack_cache_meta';
 // === CMDB 同步日志索引 v069 ===
 import v069CmdbSyncLogTimestampDatetime from './v069_cmdb_sync_log_timestamp_datetime';
+// === 用户多租户作用域 v070 ===
+import v070UserScope from './v070_user_scope';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -405,6 +407,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v068DcRackCacheMeta,
   // v069: cmdb_sync_log.timestamp 改 DATETIME（避免 745k 行全表 filesort）
   v069CmdbSyncLogTimestampDatetime,
+  // v070: users.is_platform_admin + user_org/user_tenant
+  v070UserScope,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {

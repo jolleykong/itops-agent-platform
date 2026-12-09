@@ -51,6 +51,7 @@ export interface UserCacheFields {
   email: string | null;
   role: string;
   enabled: number;
+  is_platform_admin?: number;
   password_must_change?: number;
 }
 
@@ -179,9 +180,31 @@ export const userRepository = {
    * 按 id 获取用户档案（/me 端点用）
    * 对应 authRoutes.ts 1.8
    */
-  getProfile(id: string): { id: string; username: string; email: string | null; role: string; enabled: number; created_at: string } | undefined {
-    return db.prepare('SELECT id, username, email, role, enabled, created_at FROM users WHERE id = ?')
-      .get(id) as { id: string; username: string; email: string | null; role: string; enabled: number; created_at: string } | undefined;
+  getProfile(id: string): { id: string; username: string; email: string | null; role: string; enabled: number; is_platform_admin?: number; created_at: string } | undefined {
+    return db.prepare('SELECT id, username, email, role, enabled, is_platform_admin, created_at FROM users WHERE id = ?')
+      .get(id) as { id: string; username: string; email: string | null; role: string; enabled: number; is_platform_admin?: number; created_at: string } | undefined;
+  },
+
+  /** 用户的多租户作用域（平台管理员 / 组织 / 租户） */
+  getScope(id: string): { isPlatformAdmin: boolean; orgIds: string[]; tenantIds: string[] } {
+    let isPlatformAdmin = false;
+    try {
+      const row = db.prepare('SELECT is_platform_admin FROM users WHERE id = ?')
+        .get(id) as { is_platform_admin?: number } | undefined;
+      isPlatformAdmin = Number(row?.is_platform_admin ?? 0) === 1;
+    } catch { /* 迁移前老库 */ }
+    const readIds = (sql: string): string[] => {
+      try {
+        return (db.prepare(sql).all(id) as Array<{ id: string }>).map((r) => String(r.id));
+      } catch {
+        return [];
+      }
+    };
+    return {
+      isPlatformAdmin,
+      orgIds: readIds('SELECT org_id AS id FROM user_org WHERE user_id = ?'),
+      tenantIds: readIds('SELECT tenant_id AS id FROM user_tenant WHERE user_id = ?'),
+    };
   },
 
   /**
@@ -189,7 +212,7 @@ export const userRepository = {
    * 对应 middleware/auth.ts 1.10
    */
   getCachedFields(id: string): UserCacheFields | undefined {
-    return db.prepare('SELECT id, username, email, role, enabled, password_must_change FROM users WHERE id = ?')
+    return db.prepare('SELECT id, username, email, role, enabled, is_platform_admin, password_must_change FROM users WHERE id = ?')
       .get(id) as UserCacheFields | undefined;
   },
 

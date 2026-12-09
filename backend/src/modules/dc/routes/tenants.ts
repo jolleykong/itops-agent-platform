@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { buildTenants } from '../services/tenantService';
 import { logger } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/errorHelpers';
+import { userRepository } from '../../../repositories';
 
 const router = Router();
 
@@ -15,7 +16,16 @@ const router = Router();
 router.get('/', async (req: Request, res: Response) => {
   try {
     const force = req.query.refresh === '1' || req.query.refresh === 'true';
-    res.json({ success: true, data: await buildTenants(force) });
+    const payload = await buildTenants(force);
+    const uid = (req as Request & { user?: { id: string } }).user?.id;
+    if (uid) {
+      const scope = userRepository.getScope(uid);
+      if (!scope.isPlatformAdmin && scope.orgIds.length > 0) {
+        const allowed = new Set(scope.orgIds);
+        payload.tenants = payload.tenants.filter((t) => allowed.has(t.id));
+      }
+    }
+    res.json({ success: true, data: payload });
   } catch (error: unknown) {
     logger.error('Failed to build tenants:', error);
     res.status(500).json({ success: false, message: getErrorMessage(error) });

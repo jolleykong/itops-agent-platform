@@ -67,6 +67,10 @@ export const userCrudService = {
     return userRepository.getProfile(id);
   },
 
+  getScope(id: string) {
+    return userRepository.getScope(id);
+  },
+
   touchLogin(id: string) {
     userRepository.touchLogin(id);
   },

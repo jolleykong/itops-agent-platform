@@ -96,6 +96,7 @@ router.post('/login', validateBody(authSchemas.login), async (req: Request, res:
       ip_address: req.ip,
     });
 
+    const scope = userCrudService.getScope(user.id);
     res.json({
       success: true,
       message: '登录成功',
@@ -107,6 +108,9 @@ router.post('/login', validateBody(authSchemas.login), async (req: Request, res:
           username: user.username,
           email: user.email,
           role: user.role,
+          isPlatformAdmin: scope.isPlatformAdmin,
+          orgIds: scope.orgIds,
+          tenantIds: scope.tenantIds,
           passwordMustChange: Boolean(user.password_must_change),
         },
       },
@@ -208,9 +212,10 @@ router.get(
         });
       }
 
+      const scope = userCrudService.getScope(req.user!.id);
       res.json({
         success: true,
-        data: user,
+        data: { ...user, ...scope },
       });
     } catch {
       return res.status(401).json({

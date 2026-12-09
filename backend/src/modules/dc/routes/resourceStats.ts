@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { buildResourceStats } from '../services/resourceStatsService';
 import { logger } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/errorHelpers';
+import { userRepository } from '../../../repositories';
 
 const router = Router();
 
@@ -18,6 +19,21 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const force = req.query.refresh === '1' || req.query.refresh === 'true';
     const org = typeof req.query.org === 'string' ? req.query.org : undefined;
+    const uid = (req as Request & { user?: { id: string } }).user?.id;
+    if (uid) {
+      const scope = userRepository.getScope(uid);
+      if (!scope.isPlatformAdmin && scope.orgIds.length > 0) {
+        if (org && !scope.orgIds.includes(org)) {
+          return res.status(403).json({ success: false, message: '无权访问该组织' });
+        }
+        if (!org && scope.orgIds.length === 1) {
+          // 单租户用户没有 ALL 视角：强制收窄到本组织
+          const forced = scope.orgIds[0];
+          const data = await buildResourceStats(force, forced);
+          return res.json({ success: true, data });
+        }
+      }
+    }
     const data = await buildResourceStats(force, org);
     res.json({ success: true, data });
   } catch (error: unknown) {
