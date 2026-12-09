@@ -1,6 +1,9 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 
+/** 平台管理页面：只有平台管理员可直达；普通用户即使知道 URL 也不显示。 */
+const PLATFORM_ONLY = ['/users', '/settings', '/frontend-tests', '/tool-links'];
+
 export default function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, token, isLoading } = useAuth();
   const location = useLocation();
@@ -23,6 +26,11 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
   // 强制检查：是否需要修改密码，并且不是在密码修改页面
   if (user.passwordMustChange && location.pathname !== '/force-password-change') {
     return <Navigate to="/force-password-change" replace />;
+  }
+
+  const platformAdmin = !!user.isPlatformAdmin || user.role === 'admin';
+  if (!platformAdmin && PLATFORM_ONLY.some((p) => location.pathname.startsWith(p))) {
+    return <Navigate to="/not-authorized" replace />;
   }
 
   return <>{children}</>;

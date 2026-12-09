@@ -14,6 +14,7 @@ import Layout from './shared/layouts/Layout';
 import { protectedRoutes, publicRoutes } from './modules/_routes.tsx';
 
 const NotFound = lazy(() => import('./shared/pages/NotFound'));
+const NotAuthorized = lazy(() => import('./shared/pages/NotAuthorized'));
 
 // ==================== 加载占位 ====================
 function PageLoader() {
@@ -102,6 +103,8 @@ function App() {
                       />
                     ))}
                   </Route>
+
+                  <Route path="/not-authorized" element={<SuspenseRoute><NotAuthorized /></SuspenseRoute>} />
 
                   {/* 404 */}
                   <Route path="*" element={<SuspenseRoute><NotFound /></SuspenseRoute>} />
