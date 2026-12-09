@@ -38,7 +38,7 @@ const v061CmdbSyncTables: Migration = {
       CREATE TABLE IF NOT EXISTS cmdb_sync_log (
         id TEXT PRIMARY KEY,
         sync_batch_id TEXT NOT NULL,
-        timestamp TEXT DEFAULT (datetime('now','localtime')),
+        timestamp DATETIME DEFAULT (datetime('now','localtime')),
         direction TEXT NOT NULL,
         ci_type TEXT NOT NULL,
         action TEXT NOT NULL,

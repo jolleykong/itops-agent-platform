@@ -131,6 +131,8 @@ import v066NetworkIpAllowShared from './v066_network_ip_allow_shared';
 import v067NetworkDeviceTypeStorage from './v067_network_device_type_storage';
 // === 机房看板缓存元数据 v068 ===
 import v068DcRackCacheMeta from './v068_dc_rack_cache_meta';
+// === CMDB 同步日志索引 v069 ===
+import v069CmdbSyncLogTimestampDatetime from './v069_cmdb_sync_log_timestamp_datetime';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -401,6 +403,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v067NetworkDeviceTypeStorage,
   // v068: 机房看板缓存元数据（未登记 U 位 + 刷新时间），看板不再直连 iTop
   v068DcRackCacheMeta,
+  // v069: cmdb_sync_log.timestamp 改 DATETIME（避免 745k 行全表 filesort）
+  v069CmdbSyncLogTimestampDatetime,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {
