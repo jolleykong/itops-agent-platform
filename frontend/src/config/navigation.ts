@@ -93,35 +93,34 @@ export type NavGroup = {
 /** 侧边栏导航分组配置 */
 export const navigationGroups: NavGroup[] = [
   {
-    // 2026-12-07：「看板」更名「运维看板」；CMDB看板移回「数据看板」组；
-    // 作为驾驶舱/看板聚合入口；新增 4 个 CIO 驾驶舱大屏（cmdb-portal 模块 demo）。
+    // 2026-12-09：按菜单管理当前顺序/命名固化为默认值。
     name: "nav.home",
     icon: Home,
+    label: "看板模块",
     scope: "business",
     items: [
-      { name: "nav.dashboard", href: "/dashboard", icon: LayoutDashboard },
-      { name: "nav.bigScreen", href: "/big-screen", icon: Monitor },
+      { name: "nav.bigScreen", href: "/big-screen", icon: Monitor, label: "性能指标仪表盘" },
+      { name: "nav.dashboard", href: "/dashboard", icon: LayoutDashboard, label: "运维操作板" },
+      { name: "nav.workbench", href: "/workbench", icon: LayoutDashboard },
       { name: "nav.dcRoom3D", href: "/data-room", icon: Monitor },
-      { name: "nav.screenResource", href: "/screens/resource", icon: Gauge },
-      { name: "nav.screenCostCapacity", href: "/screens/cost-capacity", icon: DollarSign },
-      { name: "nav.screenServiceRisk", href: "/screens/service-risk", icon: Activity },
-      { name: "nav.screenCompliance", href: "/screens/compliance", icon: ShieldCheck },
     ],
   },
   {
-    // 2026-12-07：「数据中心」更名「数据看板」，提升到第二位（「运维看板」之下）；
-    // CMDB看板从「运维看板」组移回此处，紧跟「数据中心管理」。
     name: "nav.dataCenter",
     icon: Building2,
+    label: "看板模块库房",
     scope: "business",
     items: [
-      { name: "nav.workbench", href: "/workbench", icon: LayoutDashboard },
-      { name: "nav.ciGovernance", href: "/ci-governance", icon: ShieldCheck, scope: "tenant" },
       { name: "nav.topoCanvas", href: "/topo-canvas", icon: Waypoints },
       { name: "nav.ipamConsole", href: "/ipam", icon: Network },
       { name: "nav.impactAnalysis", href: "/impact-analysis", icon: Zap },
       { name: "nav.ciDetail", href: "/ci-detail", icon: Search },
       { name: "nav.opsObjects", href: "/ops-objects", icon: ListChecks },
+      { name: "nav.screenResource", href: "/screens/resource", icon: Gauge },
+      { name: "nav.screenCostCapacity", href: "/screens/cost-capacity", icon: DollarSign },
+      { name: "nav.screenServiceRisk", href: "/screens/service-risk", icon: Activity },
+      { name: "nav.screenCompliance", href: "/screens/compliance", icon: ShieldCheck },
+      { name: "nav.ciGovernance", href: "/ci-governance", icon: ShieldCheck, scope: "tenant" },
     ],
   },
   {

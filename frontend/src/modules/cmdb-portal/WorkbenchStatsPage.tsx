@@ -14,7 +14,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Alert, Button, Card, Col, Empty, Progress, Row, Select, Spin, Statistic, Tabs, Tag,
+  Alert, Button, Card, Col, Empty, Progress, Row, Spin, Statistic, Tabs, Tag,
 } from 'antd';
 import {
   Activity, BarChart3, Boxes, Cpu, Database, GitBranch, HardDrive, Layers, Network, RefreshCw,
@@ -232,7 +232,7 @@ const GRAPH_CLASSES = new Set([
 export default function WorkbenchStatsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { orgId: scopeOrg, options: tenants, loading: tenantsLoading, setScope } = useDataScope();
+  const { orgId: scopeOrg } = useDataScope();
   const orgParam = scopeOrg ?? '';
   const rawTab = searchParams.get('tab');
   const tab: WorkbenchTab = rawTab === 'relations'
@@ -294,10 +294,6 @@ export default function WorkbenchStatsPage() {
     navigate(`/workbench?${q.toString()}`);
   }, [navigate, orgParam]);
 
-  const changeTenant = useCallback((value: string) => {
-    setScope(value === '__all__' ? 'all' : 'org', value === '__all__' ? undefined : value);
-  }, [setScope]);
-
   const vmParts = useMemo(() => {
     const p = stats?.power.virtualMachines;
     if (!p) return [];
@@ -325,12 +321,6 @@ export default function WorkbenchStatsPage() {
     : null;
   const recursiveSources = relStats?.byAxis?.children ?? 0;
   const osFamilies = stats?.os.families.map(f => f.name).filter(n => n !== '未采集') ?? [];
-  const selectedTenant = tenants.find((t) => t.id === orgParam);
-  const tenantOptions = [
-    { value: '__all__', label: '全体（管理视角）' },
-    ...tenants.map((t) => ({ value: t.id, label: `${t.name}（${t.count}）` })),
-  ];
-
   return (
     <div className="p-4 md:p-6 max-w-[1800px] mx-auto">
       {/* 页头 */}
@@ -340,27 +330,10 @@ export default function WorkbenchStatsPage() {
             <Layers size={20} className="text-blue-500" /> 资源工作台
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            {tab !== 'topology' ? (
-              <>
-                <span className="text-xs text-text-tertiary">租户视图</span>
-                <Select
-                  size="small"
-                  style={{ minWidth: 220 }}
-                  value={orgParam || '__all__'}
-                  options={tenantOptions}
-                  loading={tenantsLoading}
-                  onChange={changeTenant}
-                  title="租户维度取 iTop Organization；选择「全体」为管理视角"
-                />
-                {orgParam && (
-                  <Tag color="blue">
-                    仅看：{selectedTenant?.name ?? `Organization #${orgParam}`}
-                  </Tag>
-                )}
-              </>
-            ) : (
-              <Tag>CMDB 看板内按企业 / 机房筛选</Tag>
-            )}
+            <Tag color={orgParam ? 'blue' : undefined}>
+              数据域：{orgParam ? `组织 #${orgParam}` : 'ALL（管理视角）'}
+            </Tag>
+            <span className="text-xs text-text-tertiary">切换数据域请用侧栏顶部选择器</span>
           </div>
           <p className="text-sm text-text-secondary mt-1">
             资源类型、运行状态、操作系统与内核、网络与存储的全局统计
