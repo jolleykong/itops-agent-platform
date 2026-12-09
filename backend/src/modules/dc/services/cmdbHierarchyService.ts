@@ -11,7 +11,7 @@
  *
  * | 级别 | 来源 | 为什么 |
  * |---|---|---|
- * | 企业 | aiops 自己的 dc_orgs | iTop organization 是 8 条演示数据，且多租户要独立扩展 |
+ * | 组织 | cipipe Organization（CMDB CI 同一套组织） | 与 CI 详情 / 资源统计的数据域保持同一逻辑 |
  * | 机房 | iTop Location | 与 CMDB 同源，机柜已有 location_id 归属，无歧义 |
  * | 机柜 | iTop Rack | CMDB 的机柜对象，设备挂在它下面 |
  *
@@ -122,19 +122,55 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
 
   const gaps: string[] = [];
 
-  // ── 1. 企业 ──
-  const orgRows = db
-    .prepare('SELECT id, name, code FROM dc_orgs ORDER BY sort_order, name')
-    .all() as Array<{ id: string; name: string; code: string }>;
+  // ── 1. 组织：与 CI / 资源统计共用 cipipe Organization ──
+  const orgRows: Array<{ id: string; name: string; code: string }> = [];
+  try {
+    const res = await itopClient.getObjects<Record<string, unknown>>(
+      'Organization',
+      'SELECT Organization',
+      'name',
+    );
+    if (res.success && res.data) {
+      for (const [objKey, entry] of Object.entries(res.data.objects)) {
+        const id = String(entry.key ?? objKey).replace(/^Organization::/, '');
+        orgRows.push({
+          id,
+          name: fieldStr(entry.fields, 'name') ?? id,
+          code: fieldStr(entry.fields, 'code') ?? '',
+        });
+      }
+    } else {
+      gaps.push(`cipipe Organization 查询失败：${res.error ?? '未知错误'}`);
+    }
+  } catch (err) {
+    gaps.push(`cipipe Organization 查询异常：${(err as Error).message}`);
+  }
   if (orgRows.length === 0) {
-    gaps.push('dc_orgs 为空：企业级未初始化（迁移 v065 应已建默认企业）');
+    // 兼容旧库：cipipe 未返回组织时退回 dc_orgs，保证页面不空
+    const fallback = db
+      .prepare('SELECT id, name, code FROM dc_orgs ORDER BY sort_order, name')
+      .all() as Array<{ id: string; name: string; code: string }>;
+    orgRows.push(...fallback);
+    gaps.push('cipipe Organization 为空，已临时使用 dc_orgs 作为组织列表');
   }
 
-  // ── 2. dc_rooms：拿 org_id 与 name，用于关联 iTop Location ──
+  // ── 2. dc_rooms：拿 org_id 与 name，用于把机房映射到组织 ──
   const dcRoomRows = db
     .prepare('SELECT id, name, org_id FROM dc_rooms')
     .all() as Array<{ id: string; name: string; org_id: string | null }>;
   const roomByName = new Map(dcRoomRows.map((r) => [r.name.trim(), r]));
+  const dcOrgRows = db
+    .prepare('SELECT id, name FROM dc_orgs')
+    .all() as Array<{ id: string; name: string }>;
+  const dcOrgNameById = new Map(dcOrgRows.map((o) => [o.id, o.name.trim()]));
+  const orgByName = new Map(orgRows.map((o) => [o.name.trim().toLowerCase(), o.id]));
+  const defaultOrgId = orgRows[0]?.id ?? 'org-default';
+  /** dc_rooms.org_id → dc_orgs.name → cipipe Organization.name（同一套组织口径） */
+  const mapRoomOrg = (dcOrgId: string | null | undefined): string | undefined => {
+    if (!dcOrgId) return undefined;
+    const name = dcOrgNameById.get(dcOrgId)?.trim().toLowerCase();
+    return name ? orgByName.get(name) : undefined;
+  };
 
   // ── 3. iTop Location（机房）──
   const roomList: RoomNode[] = [];
@@ -151,9 +187,11 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
         const id = String(entry.key ?? objKey).replace(/^Location::/, '');
         const name = fieldStr(entry.fields, 'name') ?? id;
         const dcRoom = roomByName.get(name.trim());
-        const orgId = dcRoom?.org_id ?? orgRows[0]?.id ?? 'org-default';
+        const orgId = mapRoomOrg(dcRoom?.org_id) ?? defaultOrgId;
         if (!dcRoom) {
-          gaps.push(`iTop 机房「${name}」在 dc_rooms 里没有对应记录，已暂归默认企业`);
+          gaps.push(`cipipe 机房「${name}」在 dc_rooms 里没有对应记录，已暂归默认组织`);
+        } else if (!mapRoomOrg(dcRoom.org_id)) {
+          gaps.push(`机房「${name}」的 dc_orgs 名称在 cipipe 组织里不存在，已暂归默认组织`);
         }
         roomList.push({
           id,
@@ -167,7 +205,7 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
       gaps.push(`iTop Location 查询失败：${res.error ?? '未知错误'}`);
     }
   } catch (err) {
-    gaps.push(`iTop Location 查询异常：${(err as Error).message}`);
+    gaps.push(`cipipe Location 查询异常：${(err as Error).message}`);
   }
 
   // dc_rooms 里有、iTop 没有的机房：仍要出现在下拉里，否则用户在数据中心管理页
@@ -176,11 +214,11 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
     const itopRoomNames = new Set(roomList.map((r) => r.name.trim()));
     for (const r of dcRoomRows) {
       if (!itopRoomNames.has(r.name.trim())) {
-        gaps.push(`dc_rooms 的机房「${r.name}」在 iTop Location 里不存在，机柜归属无法确定`);
+        gaps.push(`dc_rooms 的机房「${r.name}」在 cipipe Location 里不存在，机柜归属无法确定`);
         roomList.push({
           id: `dc:${r.id}`,
           name: r.name,
-          orgId: r.org_id ?? orgRows[0]?.id ?? 'org-default',
+          orgId: mapRoomOrg(r.org_id) ?? defaultOrgId,
           rackCount: 0,
           dcRoomId: r.id,
         });
@@ -239,7 +277,7 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
   }
   for (const r of roomList) r.rackCount = rackPerRoom.get(r.id) ?? 0;
 
-  // 企业机房数回填
+  // 组织机房数回填
   const orgs: OrgNode[] = orgRows.map((o) => ({
     id: o.id,
     name: o.name,
@@ -259,7 +297,7 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
   };
   cache = { at: Date.now(), data };
   logger.info(
-    `cmdbHierarchy: ${orgs.length} 企业 / ${roomList.length} 机房 / ${rackList.length} 机柜`,
+    `cmdbHierarchy: ${orgs.length} 组织 / ${roomList.length} 机房 / ${rackList.length} 机柜`,
   );
   return data;
 }

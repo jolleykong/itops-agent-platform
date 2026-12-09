@@ -156,6 +156,13 @@ function fieldStr(fields: Record<string, unknown>, key: string): string {
   return String(v).trim();
 }
 
+/** 设备类模板（SNMP / BMC / ODBC）：这类主机本来就没有操作系统 */
+function isDeviceOnly(fields: Record<string, unknown>): boolean {
+  const tpl = String(fields.os_templates ?? '').toLowerCase();
+  if (!tpl) return false;
+  return /by snmp|by odbc|bmc|idrac|ilo|imm/.test(tpl);
+}
+
 function fieldNum(fields: Record<string, unknown>, key: string): number {
   const n = Number(fields[key]);
   return Number.isFinite(n) ? n : 0;
@@ -625,17 +632,25 @@ export async function buildResourceStats(
   const osVersionValues: string[] = [];
   let serversWithOs = 0;
   let vmsWithOs = 0;
+  let osWithVersion = 0;
 
+  let deviceOnlySkipped = 0;
   for (const entry of cleanServers) {
+    // BMC / SNMP / ODBC 设备没有操作系统，统计 OS 时直接排除，
+    // 否则会被算成「未采集」，让覆盖率看起来像数据缺失。
+    if (isDeviceOnly(entry.fields)) { deviceOnlySkipped += 1; continue; }
     const fam = fieldStr(entry.fields, 'osfamily_name');
     const ver = fieldStr(entry.fields, 'osversion_name');
     osFamilyValues.push(fam);
     if (fam) {
       serversWithOs += 1;
-      osVersionValues.push(ver ? `${fam} ${ver}` : `${fam}（版本未采集）`);
+      // 没有版本时只显示发行版，不再拼「（版本未采集）」这种噪音
+      osVersionValues.push(ver ? `${fam} ${ver}` : fam);
+      if (ver) osWithVersion += 1;
     }
   }
   for (const entry of cleanVms) {
+    if (isDeviceOnly(entry.fields)) { deviceOnlySkipped += 1; continue; }
     const fam = fieldStr(entry.fields, 'osfamily_name');
     const ver = fieldStr(entry.fields, 'osversion_name');
     // 与物理机一致：没有 OS 的 VM 也计入「未采集」，否则大类/发行版分布
@@ -643,8 +658,12 @@ export async function buildResourceStats(
     osFamilyValues.push(fam);
     if (fam) {
       vmsWithOs += 1;
-      osVersionValues.push(ver ? `${fam} ${ver}` : `${fam}（版本未采集）`);
+      osVersionValues.push(ver ? `${fam} ${ver}` : fam);
+      if (ver) osWithVersion += 1;
     }
+  }
+  if (deviceOnlySkipped > 0) {
+    gaps.push(`OS 统计已排除 ${deviceOnlySkipped} 台设备类主机（SNMP/BMC/ODBC，本就没有操作系统）。`);
   }
 
   const osFamilyCounts = tally(osFamilyValues);
@@ -823,7 +842,7 @@ export async function buildResourceStats(
       vlans: vlans.length,
       hypervisors: hypervisors.length,
       osFamilies: osFamilyCounts.filter(f => f.name !== '未采集').length,
-      osVersions: osVersions.filter(v => !v.name.includes('版本未采集')).length,
+      osVersions: osWithVersion,
       kernelVersions: kernelCounts.size,
     },
     types: typeList,

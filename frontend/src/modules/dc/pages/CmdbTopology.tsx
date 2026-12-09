@@ -4,7 +4,7 @@
  * 数据源：
  *   · /dc/ci-relations — 后端从 iTop 全量建图（网络邻接读 CMDB 的
  *     lnkConnectableCIToNetworkDevice，由 cipipe netadj 治理后写入）
- *   · /dc/hierarchy    — 企业 → 机房 → 机柜 三级导航（企业取 aiops 的 dc_orgs，
+ *   · /dc/hierarchy    — 组织 → 机房 → 机柜 三级导航（组织取 cipipe Organization（与 CI / 数据域同一口径），
  *     机房取 iTop Location，机柜取 iTop Rack，归属用 physicaldevice.location_id）
  *
  * 视图：
@@ -14,8 +14,8 @@
  * ## 为什么要有层级（2026-11-29 用户反馈）
  *
  * 原本没有层级：开图按「子节点数 2..10」自动挑一个 CI 当中心，实测挑中机柜
- * LGY-2-15，于是「第一级」看着像机柜，既不是企业也不是机房，而且没法切换。
- * 现在上方用两个下拉定「企业 + 机房」，画布以该机房为根展开机柜，
+ * LGY-2-15，于是「第一级」看着像机柜，既不是组织也不是机房，而且没法切换。
+ * 现在上方用两个下拉定「组织 + 机房」，画布以该机房为根展开机柜，
  * 点机柜即下钻到机柜内设备 —— 机柜级别因此变成可选的。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -46,7 +46,7 @@ const CLASS_LABEL: Record<string, string> = {
   Rack: '机柜', Location: '机房', PDU: 'PDU', UPS: 'UPS',
 };
 
-// --- 三级导航（企业 → 机房 → 机柜），对应 GET /dc/hierarchy ---
+// --- 三级导航（组织 → 机房 → 机柜），对应 GET /dc/hierarchy ---
 interface OrgNode { id: string; name: string; code: string; roomCount: number }
 interface RoomNode {
   id: string; name: string; orgId: string; rackCount: number; dcRoomId?: string;
@@ -80,7 +80,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('topology');
 
-  // 三级导航：企业 / 机房 / 机柜
+  // 三级导航：组织 / 机房 / 机柜
   const [hier, setHier] = useState<Hierarchy | null>(null);
   const [orgId, setOrgId] = useState<string>('');
   const [roomId, setRoomId] = useState<string>('');
@@ -112,7 +112,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
   }, []);
 
   /**
-   * 默认选中：第一个企业 + 该企业下第一个**有柜**的机房。
+   * 默认选中：第一个组织 + 该组织下第一个**有柜**的机房。
    *
    * 只在用户还没选过时初始化（orgId/roomId 为空）。
    * 不写在 loadHier 里 —— 那里拿不到最新 state，会读到 stale 值。
@@ -130,7 +130,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
 
   useEffect(() => { void load(); void loadHier(); }, [load, loadHier]);
 
-  // 机房列表随企业变化
+  // 机房列表随组织变化
   const roomsOfOrg = useMemo(
     () => (hier?.rooms ?? []).filter(r => !orgId || r.orgId === orgId),
     [hier, orgId],
@@ -319,19 +319,19 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
 
       {tab === 'topology' && (
         <>
-          {/* 三级导航：企业 / 机房。
-              企业这一级现在只有一条（多租户落地后按租户拆分多条），
+          {/* 三级导航：组织 / 机房。
+              组织这一级现在只有一条（多租户落地后按租户拆分多条），
               但控件先做出来 —— 层级是看板的骨架，不该等数据齐了再补。 */}
           <div className="mb-3 flex items-center gap-3 flex-wrap rounded-lg border border-border bg-surface px-3 py-2">
             <label className="flex items-center gap-1.5 text-[12px] text-text-secondary">
-              企业
+              组织
               <select
                 className="rounded border border-border bg-transparent px-2 py-1 text-[12.5px] text-text-primary"
                 value={orgId}
                 onChange={e => {
                   const next = e.target.value;
                   setOrgId(next);
-                  // 切企业时自动落到该企业下第一个有柜的机房，避免停在上一个企业的机房上
+                  // 切组织时自动落到该组织下第一个有柜的机房，避免停在上一个组织的机房上
                   const rs = (hier?.rooms ?? []).filter(r => r.orgId === next);
                   const pick = rs.find(r => r.rackCount > 0) ?? rs[0];
                   setRoomId(pick?.id ?? '');
@@ -392,7 +392,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
           <div className="mb-3 rounded-lg border border-dashed border-blue-500/30 bg-blue-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
             <b>树状展开</b>：中心 CI 在左，六条关系轴（宿主 / 网络 / 存储 / 数据库 / 位置 / 运行层）
             按层向右生长，同轴相邻、连线正交不交叉。单击节点看右侧<b>平级列表</b>（含被树折叠的全部关系），
-            双击把它挪到中心重新展开。上方选「企业 + 机房」后，画布以该机房为根，
+            双击把它挪到中心重新展开。上方选「组织 + 机房」后，画布以该机房为根，
             <b>点机柜即下钻</b>到机柜内设备。
           </div>
           <CiRelationExplorer
