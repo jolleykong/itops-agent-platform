@@ -10,9 +10,9 @@
     "lightMode": "Switch to Light Mode"
   },
   "nav": {
-    "home": "Ops Dashboard",
-    "dashboard": "Dashboard",
-    "bigScreen": "Big Screen",
+    "home": "Dashboard Modules",
+    "dashboard": "Ops Console",
+    "bigScreen": "Performance Dashboard",
     "zabbixQuery": "Zabbix Query",
     "serverMgmt": "Server Management",
     "servers": "Server Devices",
@@ -85,7 +85,7 @@
     "terminal": "Terminal",
     "remoteDesktop": "Remote Desktop",
     "frontendTests": "Frontend Tests",
-    "dataCenter": "Data Dashboard",
+    "dataCenter": "Dashboard Module Library",
     "autoExecution": "Auto Execution",
     "alertsAI": "Alerts & AI",
     "autoRemediation": "Auto Remediation",

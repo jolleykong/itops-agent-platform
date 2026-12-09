@@ -64,7 +64,8 @@ export function mergeMenuLayout(config?: MenuLayoutConfig | null): NavGroup[] {
       placement.set(it.href, {
         group: g.key,
         order: idx,
-        label: cleanLabel(it.label),
+        // 配置未覆盖时回落到静态默认名称（navigation.ts 里的 label）
+        label: cleanLabel(it.label) ?? staticItemByHref.get(it.href)?.item.label,
       });
     });
   }
@@ -102,7 +103,7 @@ export function mergeMenuLayout(config?: MenuLayoutConfig | null): NavGroup[] {
     }
     result.push({
       ...sg,
-      label: cleanLabel(cfg?.label),
+      label: cleanLabel(cfg?.label) ?? sg.label,
       items,
     });
   }

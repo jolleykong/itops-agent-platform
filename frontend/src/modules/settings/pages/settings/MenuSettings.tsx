@@ -181,7 +181,7 @@ export default function MenuSettings() {
         <Empty description="没有可配置的菜单" />
       ) : draft.map((group, gi) => {
         const staticGroup = groupByKey.get(group.key);
-        const defaultGroupName = staticGroup ? t(staticGroup.name) : group.key;
+        const defaultGroupName = staticGroup ? (staticGroup.label || t(staticGroup.name)) : group.key;
         return (
           <Card
             key={group.key}
@@ -224,7 +224,7 @@ export default function MenuSettings() {
             <div className="space-y-1">
               {group.items.map((item, ii) => {
                 const staticItem = itemByHref.get(item.href);
-                const defaultItemName = staticItem ? t(staticItem.name) : item.href;
+                const defaultItemName = staticItem ? (staticItem.label || t(staticItem.name)) : item.href;
                 const ItemIcon = staticItem?.icon;
                 return (
                   <div
