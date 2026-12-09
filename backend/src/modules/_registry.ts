@@ -69,7 +69,7 @@ const modules: ModuleConfig[] = [
   { path: '/api/v1', router: dcRoutes },
   { path: '/api/v1', router: importExportRoutes },
   { path: '/api/v1', router: cmdbSyncRoutes },
-  { path: '/api/v1', router: cipipeRoutes },
+  { path: '/api/v1/cipipe', router: cipipeRoutes },
   { path: '/api/v1', router: infraRoutes },
   { path: '/api/v1', router: kubernetesRoutes },
   { path: '/api/v1', router: linkageRoutes },
