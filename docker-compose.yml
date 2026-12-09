@@ -25,6 +25,9 @@ services:
       - PORT=3001
       - HOST=0.0.0.0
       - DATABASE_PATH=/app/data/app.db
+      # CI 治理只读代理（cipipe 原生 /api/v1/cmdb）；cipipe-api 在 itop_default 网络
+      - CIPIPE_API_BASE=${CIPIPE_API_BASE:-http://cipipe-api:8080}
+      - CIPIPE_API_TIMEOUT_MS=${CIPIPE_API_TIMEOUT_MS:-30000}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # JWT_SECRET 可选 — 不设置则由 backend 自动生成并持久化到 /app/data/.jwt-secret
       # 重启不会使已有 token 失效。如需自定义，可通过环境变量覆盖。

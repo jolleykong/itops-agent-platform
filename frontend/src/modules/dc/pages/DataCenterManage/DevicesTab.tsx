@@ -37,7 +37,7 @@ export default function DevicesTab({ groups, loading, search, onSearchChange }: 
       network_device: '/network-devices',
       vm_host: '/virtual-machines',
     };
-    navigate(routeMap[device.device_type || ''] || '/dc-manage');
+    navigate(routeMap[device.device_type || ''] || '/data-room?tab=devices');
   };
 
   return (

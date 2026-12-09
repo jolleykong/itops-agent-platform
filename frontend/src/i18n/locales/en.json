@@ -30,6 +30,7 @@
     "screenCostCapacity": "Cost & Capacity",
     "screenServiceRisk": "Service & Risk",
     "screenCompliance": "Compliance",
+    "ciGovernance": "CI Governance",
     "workbench": "Resource Workbench",
     "topoCanvas": "Topology Canvas",
     "ipamConsole": "IPAM Console",

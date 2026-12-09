@@ -1,4 +1,4 @@
-import DataRoomView from '../../../modules/dc/components/DataRoomView';
+import DataCenterManage from './DataCenterManage';
 
 /**
  * 机房看板页面入口
@@ -10,9 +10,5 @@ import DataRoomView from '../../../modules/dc/components/DataRoomView';
  * 会覆盖「素白」等浅色配色方案，且整页 radial-gradient 会带来额外合成开销。
  */
 export default function DataRoom() {
-  return (
-    <div className="relative w-full h-full overflow-hidden">
-      <DataRoomView />
-    </div>
-  );
+  return <DataCenterManage initialTab="board" />;
 }

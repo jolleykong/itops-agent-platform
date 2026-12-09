@@ -66,7 +66,7 @@ export default function DataRoomView() {
   }, [setSlotDetailOpen, setSelectedRack]);
 
   const handleNavigateDC = useCallback(() => {
-    navigate('/dc-manage');
+    navigate('/data-room?tab=overview');
   }, [navigate]);
 
   if (loading) {

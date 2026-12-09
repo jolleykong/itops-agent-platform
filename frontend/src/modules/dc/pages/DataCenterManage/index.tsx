@@ -5,6 +5,7 @@ import {
   Search, Upload, Database, Clock, Cpu, ToggleLeft, ArrowUpDown,
 } from 'lucide-react';
 import useDataCenter from './useDataCenter';
+import DataRoomView from '../../components/DataRoomView';
 import { useNetboxResources } from './useNetboxResources';
 import OverviewTab from './OverviewTab';
 import DevicesTab from './DevicesTab';
@@ -17,8 +18,8 @@ import ExportImportTab from './ExportImportTab';
 import SlotModals from './SlotModals';
 import { ManufacturersTab, DeviceTypesTab, PowerPanelsTab, PowerFeedsTab, CablesTab } from './NetboxTabs';
 
-export default function DataCenterManage() {
-  const dc = useDataCenter();
+export default function DataCenterManage({ initialTab = 'overview' }: { initialTab?: string }) {
+  const dc = useDataCenter(initialTab);
   const nb = useNetboxResources(dc.rooms, dc.racks);
   const navigate = useNavigate();
 
@@ -30,6 +31,15 @@ export default function DataCenterManage() {
 
   // ===== Tab 项配置 =====
   const tabItems = [
+    {
+      key: 'board',
+      label: <span><Monitor size={14} className="inline mr-1" />机房看板</span>,
+      children: (
+        <div style={{ height: 'calc(100vh - 190px)', minHeight: 520 }}>
+          <DataRoomView />
+        </div>
+      ),
+    },
     {
       key: 'overview',
       label: <span><Monitor size={14} className="inline mr-1" />总览</span>,
@@ -215,8 +225,8 @@ export default function DataCenterManage() {
     <div className="p-4">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-bold text-text-primary flex items-center gap-2">
-          <Server size={20} className="text-blue-400" />
-          数据中心管理
+          <Monitor size={20} className="text-blue-400" />
+          机房看板
         </h2>
         <div className="flex gap-2">
           {extraButtons[dc.activeTab]}

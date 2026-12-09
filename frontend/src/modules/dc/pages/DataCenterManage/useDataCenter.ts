@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Form, message } from 'antd';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../../../../lib/api';
 import type { Room, Rack, Slot, PDU, LifecycleRecord, OverviewData, Manufacturer, DeviceTypeInfo, PowerPanel, PowerFeed, Cable, DeviceSummary, DeviceGroup } from './types';
 
@@ -11,11 +11,12 @@ interface ExportData {
 }
 
 /** 数据中心管理页面的所有状态和 API 操作 */
-export default function useDataCenter() {
+export default function useDataCenter(initialTab = 'overview') {
   const navigate = useNavigate();
+  const location = useLocation();
 
   // ===== 核心数据 =====
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [racks, setRacks] = useState<Rack[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -111,7 +112,7 @@ export default function useDataCenter() {
 
   // URL 参数跳转
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(location.search);
     const tab = params.get('tab');
     const rackId = params.get('rack');
     if (tab) setActiveTab(tab);
@@ -122,7 +123,7 @@ export default function useDataCenter() {
         selectRack(rack);
       }
     }
-  }, [racks]);
+  }, [racks, location.search]);
 
   // ===== Tab 切换 =====
   const onTabChange = (key: string) => {
@@ -142,7 +143,7 @@ export default function useDataCenter() {
       network_device: '/network-devices',
       vm_host: '/virtual-machines',
     };
-    navigate(routeMap[device.device_type || ''] || '/dc-manage');
+    navigate(routeMap[device.device_type || ''] || '/data-room?tab=devices');
   };
 
   // ===== 加载各 Tab 数据 =====

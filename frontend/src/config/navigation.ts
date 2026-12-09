@@ -115,8 +115,8 @@ export const navigationGroups: NavGroup[] = [
     icon: Building2,
     scope: "business",
     items: [
-      { name: "nav.dcInfrastructure", href: "/dc-manage", icon: LayoutGrid },
       { name: "nav.workbench", href: "/workbench", icon: LayoutDashboard },
+      { name: "nav.ciGovernance", href: "/ci-governance", icon: ShieldCheck, scope: "tenant" },
       { name: "nav.topoCanvas", href: "/topo-canvas", icon: Waypoints },
       { name: "nav.ipamConsole", href: "/ipam", icon: Network },
       { name: "nav.impactAnalysis", href: "/impact-analysis", icon: Zap },

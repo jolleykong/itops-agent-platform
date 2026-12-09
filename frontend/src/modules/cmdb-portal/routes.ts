@@ -25,6 +25,7 @@ const CiDetailPage = lazy(() =>
   import('./pages').then((m) => ({ default: m.CiDetailPage })));
 const OpsObjectsPage = lazy(() =>
   import('./pages').then((m) => ({ default: m.OpsObjectsPage })));
+const CiGovernancePage = lazy(() => import('./CiGovernancePage'));
 
 export const cmdbPortalRoutes = [
   { path: 'screens/resource', element: ScreenResource },
@@ -37,4 +38,5 @@ export const cmdbPortalRoutes = [
   { path: 'impact-analysis', element: ImpactAnalysisPage },
   { path: 'ci-detail', element: CiDetailPage },
   { path: 'ops-objects', element: OpsObjectsPage },
+  { path: 'ci-governance', element: CiGovernancePage },
 ];

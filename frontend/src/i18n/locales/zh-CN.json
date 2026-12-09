@@ -30,6 +30,7 @@
     "screenCostCapacity": "多云成本与容量",
     "screenServiceRisk": "业务服务与风险",
     "screenCompliance": "资产合规治理",
+    "ciGovernance": "CI 治理",
     "workbench": "资源工作台",
     "topoCanvas": "拓扑画布",
     "ipamConsole": "IPAM 管理台",
