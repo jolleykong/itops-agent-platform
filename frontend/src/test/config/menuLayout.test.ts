@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { navigationGroups } from '@/config/navigation';
 import {
-  defaultMenuLayout, mergeMenuLayout, toMenuLayout, type MenuLayoutConfig,
+  applyTenantLayout, defaultMenuLayout, filterByUser, mergeMenuLayout,
+  toMenuLayout, type MenuLayoutConfig,
 } from '@/config/menuLayout';
 
 describe('menuLayout', () => {
@@ -64,5 +65,42 @@ describe('menuLayout', () => {
     ]);
     expect(cfg.groups[0].label).toBe('改名');
     expect(cfg.groups[0].items[0].label).toBe('首项');
+  });
+});
+
+
+describe('applyTenantLayout / filterByUser', () => {
+  it('租户配置只做减法：隐藏项不会被补回，未知 href 被忽略', () => {
+    const platform = mergeMenuLayout(null);
+    const group = platform[0];
+    const cfg: MenuLayoutConfig = {
+      groups: [{
+        key: group.name,
+        label: '租户菜单',
+        items: [
+          { href: group.items[0].href },
+          { href: '/not-in-static-menu' },
+        ],
+      }],
+    };
+    const out = applyTenantLayout(platform, cfg);
+    expect(out).toHaveLength(1);
+    expect(out[0].label).toBe('租户菜单');
+    expect(out[0].items.map((i) => i.href)).toEqual([group.items[0].href]);
+  });
+
+  it('无租户配置时继承平台全量', () => {
+    const platform = mergeMenuLayout(null);
+    expect(applyTenantLayout(platform, null)).toBe(platform);
+  });
+
+  it('平台域只对 admin 可见，viewer 仍看业务域', () => {
+    const groups = mergeMenuLayout(null);
+    const viewer = filterByUser(groups, { role: 'viewer' });
+    expect(viewer.some((g) => g.scope === 'platform')).toBe(false);
+    expect(viewer.some((g) => g.scope === 'business')).toBe(true);
+
+    const admin = filterByUser(groups, { role: 'admin' });
+    expect(admin.some((g) => g.scope === 'platform')).toBe(true);
   });
 });

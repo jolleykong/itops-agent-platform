@@ -21,6 +21,7 @@ import {
   Server, ShieldCheck, Waves, Waypoints,
 } from 'lucide-react';
 import api from '../../lib/api';
+import { useDataScope } from '../../shared/contexts/DataScopeContext';
 import CiRelationsPage from './CiRelationsPage';
 
 const CmdbTopology = lazy(() => import('../dc/pages/CmdbTopology'));
@@ -199,12 +200,6 @@ function SourceTag({ stats }: { stats: ResourceStats }) {
 
 type WorkbenchTab = 'stats' | 'relations' | 'topology';
 
-interface TenantOption {
-  id: string;
-  name: string;
-  count: number;
-}
-
 /** `CentOS 7` / `Windows server 2012` / `Linux（版本未采集）` → family + version */
 function splitOsVersion(name: string, families: string[]): { family?: string; version?: string } {
   const missing = '（版本未采集）';
@@ -237,7 +232,8 @@ const GRAPH_CLASSES = new Set([
 export default function WorkbenchStatsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const orgParam = searchParams.get('org') ?? '';
+  const { orgId: scopeOrg, options: tenants, loading: tenantsLoading, setScope } = useDataScope();
+  const orgParam = scopeOrg ?? '';
   const rawTab = searchParams.get('tab');
   const tab: WorkbenchTab = rawTab === 'relations'
     ? 'relations'
@@ -250,8 +246,6 @@ export default function WorkbenchStatsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showGaps, setShowGaps] = useState(true);
-  const [tenants, setTenants] = useState<TenantOption[]>([]);
-  const [tenantsLoading, setTenantsLoading] = useState(false);
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
@@ -272,25 +266,6 @@ export default function WorkbenchStatsPage() {
       setLoading(false);
     }
   }, [orgParam]);
-
-  // 租户选项：iTop Organization（有资源的组织）
-  useEffect(() => {
-    let alive = true;
-    setTenantsLoading(true);
-    void (async () => {
-      try {
-        const res = await api.get('/dc/tenants');
-        const payload = (res as unknown as { data?: { tenants?: TenantOption[] } }).data
-          ?? (res as unknown as { tenants?: TenantOption[] });
-        if (alive) setTenants(payload?.tenants ?? []);
-      } catch {
-        if (alive) setTenants([]);
-      } finally {
-        if (alive) setTenantsLoading(false);
-      }
-    })();
-    return () => { alive = false; };
-  }, []);
 
   useEffect(() => {
     if (tab === 'stats') void load(false);
@@ -320,12 +295,8 @@ export default function WorkbenchStatsPage() {
   }, [navigate, orgParam]);
 
   const changeTenant = useCallback((value: string) => {
-    const q = new URLSearchParams(searchParams);
-    if (value === '__all__') q.delete('org');
-    else q.set('org', value);
-    q.set('tab', tab);
-    navigate(`/workbench?${q.toString()}`);
-  }, [navigate, searchParams, tab]);
+    setScope(value === '__all__' ? 'all' : 'org', value === '__all__' ? undefined : value);
+  }, [setScope]);
 
   const vmParts = useMemo(() => {
     const p = stats?.power.virtualMachines;

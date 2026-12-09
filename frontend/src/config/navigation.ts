@@ -61,6 +61,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+export type NavScope = 'platform' | 'tenant' | 'business';
+
 export type NavItem = {
   /** i18n key（默认名称）；label 有值时优先显示 label */
   name: string;
@@ -68,6 +70,12 @@ export type NavItem = {
   icon: LucideIcon;
   /** 用户在「系统设置 → 菜单布局」里自定义的名称 */
   label?: string;
+  /** 域归属：platform=平台管理，tenant=租户设置，business=业务域 */
+  scope?: NavScope;
+  /** 访问所需能力；缺省 = 登录且域可见即可 */
+  capability?: string;
+  /** 写操作能力（前端按钮禁用展示用；后端仍必须校验） */
+  writeCapability?: string;
 };
 
 export type NavGroup = {
@@ -77,6 +85,9 @@ export type NavGroup = {
   items: NavItem[];
   /** 用户自定义的分组名称 */
   label?: string;
+  /** 组级域归属；item 未显式声明时继承 */
+  scope: NavScope;
+  capability?: string;
 };
 
 /** 侧边栏导航分组配置 */
@@ -86,6 +97,7 @@ export const navigationGroups: NavGroup[] = [
     // 作为驾驶舱/看板聚合入口；新增 4 个 CIO 驾驶舱大屏（cmdb-portal 模块 demo）。
     name: "nav.home",
     icon: Home,
+    scope: "business",
     items: [
       { name: "nav.dashboard", href: "/dashboard", icon: LayoutDashboard },
       { name: "nav.bigScreen", href: "/big-screen", icon: Monitor },
@@ -101,6 +113,7 @@ export const navigationGroups: NavGroup[] = [
     // CMDB看板从「运维看板」组移回此处，紧跟「数据中心管理」。
     name: "nav.dataCenter",
     icon: Building2,
+    scope: "business",
     items: [
       { name: "nav.dcInfrastructure", href: "/dc-manage", icon: LayoutGrid },
       { name: "nav.workbench", href: "/workbench", icon: LayoutDashboard },
@@ -114,6 +127,7 @@ export const navigationGroups: NavGroup[] = [
   {
     name: "nav.serverMgmt",
     icon: ServerCog,
+    scope: "business",
     items: [
       { name: "nav.servers", href: "/servers", icon: Server },
       // 资产分层（2026-11-24）：OS 层与存储设备从服务器列表分流
@@ -133,6 +147,7 @@ export const navigationGroups: NavGroup[] = [
   {
     name: "nav.containersVirtualization",
     icon: Box,
+    scope: "business",
     items: [
       { name: "nav.containers", href: "/containers", icon: Container },
       {
@@ -160,6 +175,7 @@ export const navigationGroups: NavGroup[] = [
   {
     name: "nav.autoExecution",
     icon: Zap,
+    scope: "business",
     items: [
       { name: "nav.scheduledTasks", href: "/scheduled-tasks", icon: Clock },
       { name: "nav.tasks", href: "/tasks", icon: Play },
@@ -183,6 +199,7 @@ export const navigationGroups: NavGroup[] = [
   {
     name: "nav.alertsAI",
     icon: AlertTriangle,
+    scope: "business",
     items: [
       { name: "nav.alerts", href: "/alerts", icon: Bell },
       { name: "nav.alertMappings", href: "/alert-mappings", icon: Link2 },
@@ -219,6 +236,7 @@ export const navigationGroups: NavGroup[] = [
   {
     name: "nav.mcp",
     icon: Code2,
+    scope: "business",
     items: [
       { name: "nav.mcpOverview", href: "/mcp/overview", icon: LayoutDashboard },
       { name: "nav.mcpTools", href: "/mcp/tools", icon: Wrench },
@@ -233,6 +251,7 @@ export const navigationGroups: NavGroup[] = [
   {
     name: "nav.autoRemediation",
     icon: ShieldCheck,
+    scope: "business",
     items: [
       {
         name: "nav.remediationPolicies",
@@ -260,6 +279,7 @@ export const navigationGroups: NavGroup[] = [
   {
     name: "nav.knowledgeReports",
     icon: BookMarked,
+    scope: "business",
     items: [
       { name: "nav.knowledge", href: "/knowledge", icon: BookOpen },
       { name: "nav.auditLogs", href: "/audit", icon: Shield },
@@ -274,6 +294,7 @@ export const navigationGroups: NavGroup[] = [
   {
     name: "nav.systemUsers",
     icon: Cog,
+    scope: "platform",
     items: [
       { name: "nav.users", href: "/users", icon: Users },
       {

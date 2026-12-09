@@ -131,3 +131,61 @@ export function toMenuLayout(groups: NavGroup[]): MenuLayoutConfig {
     })),
   };
 }
+
+/** 租户覆盖：只做减法 —— 只允许隐藏 / 重排 / 改名，不新增静态表外的 href。 */
+export function applyTenantLayout(
+  platformGroups: NavGroup[],
+  tenantConfig?: MenuLayoutConfig | null,
+): NavGroup[] {
+  if (!tenantConfig || !Array.isArray(tenantConfig.groups) || tenantConfig.groups.length === 0) {
+    return platformGroups;
+  }
+  const sourceByKey = new Map(platformGroups.map((g) => [g.name, g] as const));
+  const out: NavGroup[] = [];
+  for (const cfg of tenantConfig.groups) {
+    const source = sourceByKey.get(cfg.key);
+    if (!source) continue;
+    const byHref = new Map(source.items.map((i) => [i.href, i] as const));
+    const items: NavItem[] = [];
+    for (const it of cfg.items ?? []) {
+      const found = byHref.get(it.href);
+      if (!found) continue;          // 租户不能新增或引用未知 href
+      items.push({ ...found, label: cleanLabel(it.label) });
+    }
+    if (items.length) {
+      out.push({ ...source, label: cleanLabel(cfg.label), items });
+    }
+  }
+  return out;
+}
+
+export interface MenuUser {
+  role?: string;
+  isPlatformAdmin?: boolean;
+  capabilities?: string[];
+}
+
+function canSee(groups: NavGroup[], user: MenuUser | null | undefined): NavGroup[] {
+  const platformAdmin = !!user?.isPlatformAdmin || user?.role === 'admin';
+  const caps = new Set(user?.capabilities ?? []);
+  const visible = (scope: NavGroup['scope'] | NavItem['scope'], capability?: string) => {
+    if (scope === 'platform' && !platformAdmin) return false;
+    if (capability && !platformAdmin && !caps.has(capability)) return false;
+    return true;
+  };
+  return groups
+    .filter((g) => visible(g.scope, g.capability))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((i) => visible(i.scope ?? g.scope, i.capability)),
+    }))
+    .filter((g) => g.items.length > 0);
+}
+
+/** 用户可见性裁剪：必须在 merge / tenant 之后执行，不能反向补回隐藏项。 */
+export function filterByUser(
+  groups: NavGroup[],
+  user?: MenuUser | null,
+): NavGroup[] {
+  return canSee(groups, user);
+}

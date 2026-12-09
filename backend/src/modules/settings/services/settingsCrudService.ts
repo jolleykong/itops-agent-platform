@@ -21,6 +21,8 @@ const VALID_KEY = /^[a-zA-Z0-9_-]{1,100}$/;
  * 避免以后新增菜单因为旧配置而“消失”。
  */
 const MENU_LAYOUT_KEY = 'MENU_LAYOUT';
+const TENANT_MENU_LAYOUT_PREFIX = 'MENU_LAYOUT_TENANT_';
+const TENANT_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 function isMenuLayout(v: unknown): v is { groups: unknown[] } {
   if (!v || typeof v !== 'object') return false;
@@ -88,9 +90,14 @@ export const settingsCrudService = {
     return obj;
   },
 
-  /** 读取菜单布局配置；损坏或不存在时返回 null（前端回退到静态菜单） */
-  getMenuLayout(): unknown | null {
-    const raw = settingsRepository.getValue(MENU_LAYOUT_KEY);
+  /**
+   * 读取菜单布局。
+   * - platform（默认）：全局平台布局，沿用 MENU_LAYOUT 快照
+   * - tenant：租户覆盖，key = MENU_LAYOUT_TENANT_<tenantId>
+   */
+  getMenuLayout(tenantId?: string | null): unknown | null {
+    const key = tenantId ? `${TENANT_MENU_LAYOUT_PREFIX}${tenantId}` : MENU_LAYOUT_KEY;
+    const raw = settingsRepository.getValue(key);
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as unknown;
@@ -101,11 +108,15 @@ export const settingsCrudService = {
   },
 
   /** 保存菜单布局；结构不合法直接拒绝，避免把侧边栏搞坏 */
-  saveMenuLayout(input: unknown): { success: boolean; error?: string } {
+  saveMenuLayout(input: unknown, tenantId?: string | null): { success: boolean; error?: string } {
+    if (tenantId && !TENANT_ID_RE.test(tenantId)) {
+      return { success: false, error: 'tenantId 不合法' };
+    }
     if (!isMenuLayout(input)) {
       return { success: false, error: '菜单布局结构不合法' };
     }
-    settingsRepository.upsert(MENU_LAYOUT_KEY, JSON.stringify(input));
+    const key = tenantId ? `${TENANT_MENU_LAYOUT_PREFIX}${tenantId}` : MENU_LAYOUT_KEY;
+    settingsRepository.upsert(key, JSON.stringify(input));
     return { success: true };
   },
 

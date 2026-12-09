@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Alert, Button } from 'antd';
+import { Alert, Button, Select } from 'antd';
 import api from '../../lib/api';
 import {
   /* eslint-disable @typescript-eslint/no-unused-vars */
@@ -70,10 +70,11 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuth } from '../../contexts/AuthContext';
+import { useDataScope } from '../contexts/DataScopeContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import ChatWidget from '../../modules/ai/components/ChatWidget';
 import NotificationBell from '../../modules/notification/components/NotificationBell';
-import { mergeMenuLayout, type MenuLayoutConfig } from '../../config/menuLayout';
+import { applyTenantLayout, filterByUser, mergeMenuLayout, type MenuLayoutConfig } from '../../config/menuLayout';
 
 interface DockerStatus {
   local: { available: boolean; error?: string };
@@ -110,17 +111,40 @@ export default function Layout() {
    * 菜单布局（2026-12-07）：后端只存顺序/名称/分组，图标与路由仍来自
    * navigationGroups。请求失败或未配置时 mergeMenuLayout 会回退到静态菜单。
    */
+  const { mode: scopeMode, orgId: scopeOrg, options: scopeOptions, setScope } = useDataScope();
+  const currentTenant = scopeOrg ?? '';
+
   const { data: menuConfig } = useQuery<MenuLayoutConfig | null>({
-    queryKey: ['navigation-layout'],
+    queryKey: ['navigation-layout', 'platform'],
     queryFn: async () => {
-      const { data } = await api.get('/settings/navigation');
+      const { data } = await api.get('/settings/navigation', { params: { scope: 'platform' } });
       const payload = (data as { data?: { config?: MenuLayoutConfig | null } })?.data
         ?? (data as { config?: MenuLayoutConfig | null });
       return payload?.config ?? null;
     },
     staleTime: 5 * 60 * 1000,
   });
-  const groups = useMemo(() => mergeMenuLayout(menuConfig), [menuConfig]);
+
+  const { data: tenantMenuConfig } = useQuery<MenuLayoutConfig | null>({
+    queryKey: ['navigation-layout', 'tenant', currentTenant],
+    enabled: !!currentTenant,
+    queryFn: async () => {
+      const { data } = await api.get('/settings/navigation', {
+        params: { scope: 'tenant', tenantId: currentTenant },
+      });
+      const payload = (data as { data?: { config?: MenuLayoutConfig | null } })?.data
+        ?? (data as { config?: MenuLayoutConfig | null });
+      return payload?.config ?? null;
+    },
+    staleTime: 60 * 1000,
+  });
+
+  const { user, logout } = useAuth();
+  const groups = useMemo(() => {
+    const platform = mergeMenuLayout(menuConfig);
+    const tenant = applyTenantLayout(platform, tenantMenuConfig);
+    return filterByUser(tenant, user);
+  }, [menuConfig, tenantMenuConfig, user]);
 
   const toggleGroup = (groupName: string) => {
     const newExpanded = new Set(expandedGroups);
@@ -144,7 +168,6 @@ export default function Layout() {
 
   const allExpanded = groups.every((g) => expandedGroups.has(g.name));
 
-  const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -349,6 +372,22 @@ export default function Layout() {
                 </button>
               </div>
             )}
+
+            <div className="mb-2">
+              <div className={clsx('text-[9px] mb-1', theme === 'dark' ? 'text-slate-500' : 'text-text-tertiary')}>
+                数据域
+              </div>
+              <Select
+                size="small"
+                className="w-full"
+                value={scopeMode === 'all' ? '__all__' : scopeOrg}
+                onChange={(v) => setScope(v === '__all__' ? 'all' : 'org', v === '__all__' ? undefined : v)}
+                options={[
+                  { value: '__all__', label: 'ALL（管理视角）' },
+                  ...scopeOptions.map((o) => ({ value: o.id, label: o.name })),
+                ]}
+              />
+            </div>
 
             <div
               className={clsx(

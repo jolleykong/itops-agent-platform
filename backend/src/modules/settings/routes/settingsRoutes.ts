@@ -30,9 +30,17 @@ router.put('/', (req: Request, res: Response) => {
   }
 });
 
-router.get('/navigation', (_req: Request, res: Response) => {
+router.get('/navigation', (req: Request, res: Response) => {
   try {
-    res.json({ success: true, data: { config: settingsCrudService.getMenuLayout() } });
+    const scope = String(req.query.scope ?? 'platform');
+    const tenantId = scope === 'tenant' ? String(req.query.tenantId ?? '') : '';
+    if (scope === 'tenant' && !tenantId) {
+      return res.status(400).json({ success: false, error: 'tenantId 必填' });
+    }
+    res.json({
+      success: true,
+      data: { scope, tenantId, config: settingsCrudService.getMenuLayout(tenantId || null) },
+    });
   } catch {
     res.status(500).json({ success: false, error: 'Failed to fetch navigation layout' });
   }
@@ -40,8 +48,14 @@ router.get('/navigation', (_req: Request, res: Response) => {
 
 router.put('/navigation', requireRole('admin'), (req: Request, res: Response) => {
   try {
-    const config = (req.body as { config?: unknown })?.config ?? req.body;
-    const result = settingsCrudService.saveMenuLayout(config);
+    const body = req.body as { config?: unknown; scope?: string; tenantId?: string };
+    const config = body?.config ?? req.body;
+    const scope = String(body?.scope ?? 'platform');
+    const tenantId = scope === 'tenant' ? String(body?.tenantId ?? '') : '';
+    if (scope === 'tenant' && !tenantId) {
+      return res.status(400).json({ success: false, error: 'tenantId 必填' });
+    }
+    const result = settingsCrudService.saveMenuLayout(config, tenantId || null);
     if (!result.success) {
       return res.status(400).json({ success: false, error: result.error });
     }
