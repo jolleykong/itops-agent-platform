@@ -99,6 +99,33 @@ interface ResourceStats {
   gaps: string[];
 }
 
+interface PlatformStat {
+  platform: string;
+  vms: number;
+  hypervisors: number;
+  virtual_switches: number;
+  virtual_portgroups: number;
+  hosted_on: number;
+  runs_on: number;
+  member_of: number;
+  vms_without_host: number;
+  hypervisors_without_physical: number;
+  power: { running: number; stopped: number; suspended: number; unknown: number };
+}
+
+interface PlatformStats {
+  ok: boolean;
+  platforms: PlatformStat[];
+  totals: {
+    platforms: number;
+    vms: number;
+    hypervisors: number;
+    hosted_on: number;
+    runs_on: number;
+    member_of: number;
+  };
+}
+
 /** 横向占比条：名称 + 数值 + 进度条（max 归一）。onItemClick 用于下钻 CI 明细。 */
 function BarList({
   items, max, empty = '暂无数据', color = '#3b82f6', unit = '', onItemClick,
@@ -243,6 +270,7 @@ export default function WorkbenchStatsPage() {
 
   const [stats, setStats] = useState<ResourceStats | null>(null);
   const [relSummary, setRelSummary] = useState<RelSummary | null>(null);
+  const [platformStats, setPlatformStats] = useState<PlatformStats | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showGaps, setShowGaps] = useState(true);
@@ -252,14 +280,19 @@ export default function WorkbenchStatsPage() {
     setError(null);
     const scope = orgParam ? { org: orgParam } : {};
     try {
-      const [statsRes, relRes] = await Promise.all([
+      const [statsRes, relRes, platRes] = await Promise.all([
         api.get('/dc/resource-stats', { params: { ...(refresh ? { refresh: 1 } : {}), ...scope } }),
         api.get('/dc/ci-relations', { params: { summary: 1, ...(refresh ? { refresh: 1 } : {}), ...scope } }),
+        api.get('/cipipe/platform-stats', { params: scope }).catch(() => null),
       ]);
       const data = (statsRes as unknown as { data?: ResourceStats }).data ?? (statsRes as unknown as ResourceStats);
       setStats(data ?? null);
       const rel = (relRes as unknown as { data?: RelSummary }).data ?? (relRes as unknown as RelSummary);
       setRelSummary(rel ?? null);
+      const plat = platRes
+        ? ((platRes as unknown as { data?: PlatformStats }).data ?? (platRes as unknown as PlatformStats))
+        : null;
+      setPlatformStats(plat ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : '加载资源统计失败');
     } finally {
@@ -275,6 +308,7 @@ export default function WorkbenchStatsPage() {
   useEffect(() => {
     setStats(null);
     setRelSummary(null);
+    setPlatformStats(null);
   }, [orgParam]);
 
   const changeTab = useCallback((v: string) => {
@@ -490,6 +524,58 @@ export default function WorkbenchStatsPage() {
                   </Card>
                 </Col>
               </Row>
+
+              {platformStats?.platforms?.length ? (
+                <Row gutter={[12, 12]} className="mb-4">
+                  <Col span={24}>
+                    <Card
+                      size="small"
+                      title={<span className="flex items-center gap-2"><Layers size={15} /> 虚拟化平台</span>}
+                      extra={<span className="text-xs text-text-tertiary">按 CI 的 virtual_platform 分组</span>}
+                    >
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="text-xs text-text-tertiary">
+                              <th className="text-left font-medium py-1.5 pr-3">平台</th>
+                              <th className="text-right font-medium py-1.5 px-2">VM</th>
+                              <th className="text-right font-medium py-1.5 px-2">宿主</th>
+                              <th className="text-right font-medium py-1.5 px-2">虚拟网络</th>
+                              <th className="text-right font-medium py-1.5 px-2">hosted_on</th>
+                              <th className="text-right font-medium py-1.5 px-2">runs_on</th>
+                              <th className="text-right font-medium py-1.5 px-2">无宿主 VM</th>
+                              <th className="text-right font-medium py-1.5 px-2">宿主无物理</th>
+                              <th className="text-right font-medium py-1.5 pl-2">运行 / 关机</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {platformStats.platforms.map(p => (
+                              <tr key={p.platform} className="border-t border-slate-200/60 dark:border-slate-700/60">
+                                <td className="py-1.5 pr-3">
+                                  <Tag color={p.platform === 'vmware' ? 'blue' : p.platform === 'zstack' ? 'green' : 'default'}>
+                                    {p.platform}
+                                  </Tag>
+                                </td>
+                                <td className="text-right tabular-nums py-1.5 px-2">{p.vms}</td>
+                                <td className="text-right tabular-nums py-1.5 px-2">{p.hypervisors}</td>
+                                <td className="text-right tabular-nums py-1.5 px-2">{p.virtual_switches} / {p.virtual_portgroups}</td>
+                                <td className="text-right tabular-nums py-1.5 px-2">{p.hosted_on}</td>
+                                <td className="text-right tabular-nums py-1.5 px-2">{p.runs_on}</td>
+                                <td className={`text-right tabular-nums py-1.5 px-2 ${p.vms_without_host > 0 ? 'text-red-600' : ''}`}>{p.vms_without_host}</td>
+                                <td className={`text-right tabular-nums py-1.5 px-2 ${p.hypervisors_without_physical > 0 ? 'text-amber-600' : ''}`}>{p.hypervisors_without_physical}</td>
+                                <td className="text-right tabular-nums py-1.5 pl-2">{p.power.running} / {p.power.stopped}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="text-[11px] text-text-tertiary mt-2">
+                        unknown = 尚未打 virtual_platform 标签的 CI；平台统计按 CI 的 virtual_platform 属性分组。
+                      </div>
+                    </Card>
+                  </Col>
+                </Row>
+              ) : null}
 
               {/* 关键资源数量（点击按 CMDB 类下钻） */}
               <Row gutter={[12, 12]} className="mb-4">

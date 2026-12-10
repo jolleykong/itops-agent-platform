@@ -3,6 +3,7 @@
  *
  * 前端不直连 cipipe（跨域/登录态/内网地址），统一由 aiops 后端代理：
  *   GET /api/v1/cipipe/classes
+ *   GET /api/v1/cipipe/platform-stats?org=
  *   GET /api/v1/cipipe/cis?class=&q=&org=&lifecycle=&limit=&offset=
  *   GET /api/v1/cipipe/cis/:id
  *   GET /api/v1/cipipe/cis/:id/impact?depth=&direction=
@@ -22,6 +23,12 @@ router.get('/status', async (_req, res) => {
 router.get('/classes', async (_req, res) => {
   const r = await cipipeGet('/classes');
   if (!r.ok) logger.warn(`[cipipe] classes: ${r.error}`);
+  res.status(r.ok ? 200 : 502).json({ success: r.ok, data: r.data, message: r.error });
+});
+
+router.get('/platform-stats', async (req, res) => {
+  const r = await cipipeGet('/platform-stats', { org: req.query.org });
+  if (!r.ok) logger.warn(`[cipipe] platform-stats: ${r.error}`);
   res.status(r.ok ? 200 : 502).json({ success: r.ok, data: r.data, message: r.error });
 });
 
