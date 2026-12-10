@@ -7,20 +7,19 @@
  * 网络设备 / 虚拟化宿主 / 操作系统 / 内核。
  *
  * 数据来源与纪律：
- *   · CMDB 资产统计：iTop REST（按类批量拉，**不直连 iTop 库**，遵循 P1–P5）；
- *   · 操作系统：iTop 的 Server.osfamily_name / osversion_name（cipipe 解析后写入）；
+ *   · CMDB 资产统计：cipipe CMDB（按类批量读，不直连数据库）；
+ *   · 操作系统：cipipe 的 osfamily_name / osversion_name；内核/可用性来自 cipipe 采集属性；
  *   · 内核版本、物理机在线状态：Zabbix（aiops 已有持久化连接配置）。
  *     Zabbix 未配置或拉取失败时**降级但不编造**：内核段为空、在线状态回退
- *     到 iTop 生命周期并在 gaps 中说明。
+ *     到 CMDB 生命周期并在 gaps 中说明。
  *
- * 缓存：5 分钟。全量统计涉及十余次 iTop 查询 + 两次 Zabbix 查询，
+ * 缓存：5 分钟。全量统计涉及十余次 CMDB 查询，
  * 不适合每次进页面都跑；需要实时数据时前端带 `refresh=1`。
  *
- * 本服务纯只读：不写 iTop、不写 Zabbix、不写本地库。
+ * 本服务纯只读：不写 CMDB、不写 Zabbix、不写本地库。
  */
 
 import { itopClient } from '../../cmdb-sync/services/itopClient';
-import { zabbixConnectionStore } from '../../monitor/services/zabbixConnectionStore';
 import { isDupResidue, isPlaceholderName, parseObjectId } from './ciFilters';
 import { logger } from '../../../utils/logger';
 
@@ -31,13 +30,13 @@ import { logger } from '../../../utils/logger';
 export interface CountItem {
   name: string;
   count: number;
-  /** 原始 iTop 类名（仅 types 分布使用，供前端跳转到 CI 明细按类筛选） */
+  /** 原始 CMDB 类名（仅 types 分布使用，供前端跳转到 CI 明细按类筛选） */
   class?: string;
 }
 
 export interface ResourceStats {
   generatedAt: string;
-  /** 视图作用域：all=管理视角；org=单租户（iTop organization） */
+  /** 视图作用域：all=管理视角；org=单租户（organization） */
   scope?: { mode: 'all' | 'org'; orgId?: string };
   source: {
     itop: boolean;
@@ -64,13 +63,13 @@ export interface ResourceStats {
   };
   /** CMDB 对象类型分布（含机柜/机箱/应用系统等） */
   types: CountItem[];
-  /** 运行状态：虚拟机用 iTop power_state；物理机优先 Zabbix 可用性 */
+  /** 运行状态：虚拟机用 CMDB power_state；物理机优先 cipipe 采集的 Zabbix 可用性 */
   power: {
     servers: {
       inUse: number;
       off: number;
       unknown: number;
-      /** 判定依据：zabbix=监控可用性；lifecycle=iTop 生命周期兜底 */
+      /** 判定依据：zabbix=cipipe 采集的监控可用性；lifecycle=CMDB 生命周期兜底 */
       basis: 'zabbix' | 'lifecycle';
       /** 匹配到 Zabbix 监控主机的物理机数 */
       monitored: number;
@@ -82,12 +81,12 @@ export interface ResourceStats {
       unknown: number;
     };
   };
-  /** 物理机生命周期（iTop status 原样计数，供状态细分对照） */
+  /** 物理机生命周期（CMDB status 原样计数，供状态细分对照） */
   serverLifecycle: CountItem[];
   os: {
     /** 大类：Windows / Linux / Unix / 其他 / 未采集 */
     classes: CountItem[];
-    /** 发行版大类（iTop OSFamily）：Red Hat / Oracle Linux / Windows ... */
+    /** 发行版大类（CMDB OSFamily）：Red Hat / Oracle Linux / Windows ... */
     families: CountItem[];
     /** 具体版本（family + version） */
     versions: CountItem[];
@@ -141,7 +140,7 @@ export interface ResourceStats {
 }
 
 // ============================================================
-// iTop 拉取
+// CMDB 拉取
 // ============================================================
 
 interface ItopEntry {
@@ -169,7 +168,7 @@ function fieldNum(fields: Record<string, unknown>, key: string): number {
 }
 
 /**
- * 按类批量拉 iTop 对象。
+ * 按类批量拉 CMDB 对象。
  * 失败时先按完整字段重试一次；仍失败则降级为只取 name（保数量统计），
  * 不让一个类的字段差异拖垮整页。
  */
@@ -234,28 +233,6 @@ function osClassOf(family: string): string {
 
 // ---- Zabbix ----
 
-interface ZbxInterface {
-  ip?: string;
-  dns?: string;
-  main?: string;
-  type?: string;
-  available?: string;
-}
-
-interface ZbxHost {
-  hostid: string;
-  host: string;
-  name?: string;
-  status?: string;
-  interfaces?: ZbxInterface[];
-}
-
-interface ZbxSnapshot {
-  hosts: ZbxHost[];
-  /** hostid → OS/内核原文（system.sw.os 优先，system.uname 兜底） */
-  osText: Map<string, string>;
-}
-
 interface ParsedKernel {
   kind: 'linux' | 'windows';
   /** Linux: major.minor（3.10 / 5.4）；Windows: 构建号（14393 / 9600） */
@@ -302,93 +279,6 @@ function parseKernel(raw: string): ParsedKernel | null {
 }
 
 /** 单次 Zabbix JSON-RPC 调用（失败返回 null，不抛错） */
-async function zabbixRpc<T>(
-  url: string,
-  auth: string,
-  timeoutMs: number,
-  method: string,
-  params: Record<string, unknown>,
-): Promise<T | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json-rpc', Authorization: `Bearer ${auth}` },
-      body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
-      signal: controller.signal,
-    });
-    const json = (await resp.json()) as { result?: T; error?: { message: string; data?: string } };
-    if (json.error) {
-      logger.warn(`resourceStats: Zabbix ${method} 失败 ${json.error.message} ${json.error.data ?? ''}`);
-      return null;
-    }
-    return json.result ?? null;
-  } catch (err) {
-    logger.warn(`resourceStats: Zabbix ${method} 异常 ${(err as Error).message}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function fetchZabbixSnapshot(): Promise<ZbxSnapshot | null> {
-  const config = zabbixConnectionStore.get();
-  if (!config) return null;
-  const auth = await zabbixConnectionStore.resolveAuth(config);
-  if (!auth) return null;
-  const timeoutMs = config.timeoutMs ?? 15000;
-
-  const hosts = await zabbixRpc<ZbxHost[]>(config.url, auth, timeoutMs, 'host.get', {
-    output: ['hostid', 'host', 'name', 'status'],
-    selectInterfaces: ['ip', 'dns', 'main', 'type', 'available'],
-  });
-  if (!hosts) return null;
-
-  const [unameItems, swosItems] = await Promise.all([
-    zabbixRpc<Array<{ hostid: string; lastvalue?: string }>>(
-      config.url, auth, timeoutMs, 'item.get',
-      { output: ['hostid', 'lastvalue'], filter: { key_: ['system.uname'] }, webitems: false },
-    ),
-    zabbixRpc<Array<{ hostid: string; lastvalue?: string }>>(
-      config.url, auth, timeoutMs, 'item.get',
-      { output: ['hostid', 'lastvalue'], filter: { key_: ['system.sw.os'] }, webitems: false },
-    ),
-  ]);
-
-  // cipipe 的 OS 识别顺序：system.sw.os 优先（覆盖更好、含发行版线索），
-  // system.uname 兜底。但 Windows 的 NT 版本（6.3.9600 / 10.0.14393）只在
-  // uname 里，sw.os 只有构建号，所以 Windows 反过来优先 uname。
-  const unameMap = new Map<string, string>();
-  const swosMap = new Map<string, string>();
-  for (const item of unameItems ?? []) {
-    const v = (item.lastvalue ?? '').trim();
-    if (item.hostid && v) unameMap.set(String(item.hostid), v);
-  }
-  for (const item of swosItems ?? []) {
-    const v = (item.lastvalue ?? '').trim();
-    if (item.hostid && v) swosMap.set(String(item.hostid), v);
-  }
-
-  const osText = new Map<string, string>();
-  const hostIds = new Set([...unameMap.keys(), ...swosMap.keys()]);
-  for (const hostid of hostIds) {
-    const u = unameMap.get(hostid) ?? '';
-    const s = swosMap.get(hostid) ?? '';
-    const pu = parseKernel(u);
-    const ps = parseKernel(s);
-    let chosen = u || s;
-    if (pu && ps) {
-      chosen = pu.kind === 'windows' && ps.kind === 'windows' ? u : pu.kind === 'linux' ? s : u;
-    } else if (ps && !pu) {
-      chosen = s;
-    }
-    if (chosen) osText.set(hostid, chosen);
-  }
-
-  return { hosts, osText };
-}
-
 // ============================================================
 // 统计构建
 // ============================================================
@@ -451,10 +341,9 @@ export async function buildResourceStats(
     rawVolumeMounts,
     rawFunctionalCi,
     physicalInterfaces,
-    zabbix,
   ] = await Promise.all([
-    fetchClass('Server', 'name,status,managementip,osfamily_id,osfamily_name,osversion_id,osversion_name,brand_name,model_name,serialnumber,org_id'),
-    fetchClass('VirtualMachine', 'name,power_state,managementip,virtualhost_id,virtualhost_id_friendlyname,osfamily_id,osfamily_name,osversion_id,osversion_name,org_id'),
+    fetchClass('Server', 'name,status,managementip,osfamily_id,osfamily_name,osversion_id,osversion_name,brand_name,model_name,serialnumber,org_id,zbx_available,zbx_status,zbx_hostid,os_text,os_raw'),
+    fetchClass('VirtualMachine', 'name,power_state,managementip,virtualhost_id,virtualhost_id_friendlyname,osfamily_id,osfamily_name,osversion_id,osversion_name,org_id,zbx_available,zbx_status,zbx_hostid,os_text,os_raw'),
     fetchClass('Hypervisor', 'name,managementip,server_id,server_id_friendlyname,org_id'),
     fetchClass('DBServer', 'name,db_topology,db_listener_ip,dbcluster_id,dbcluster_id_friendlyname,org_id'),
     fetchClass('DBCluster', 'name,listener_ip,cluster_type,org_id'),
@@ -467,10 +356,9 @@ export async function buildResourceStats(
     fetchClass('lnkServerToVolume', 'server_id,logicalvolume_id'),
     fetchClass('FunctionalCI', 'name,finalclass,org_id'),
     fetchClass('PhysicalInterface', 'connectableci_id'),
-    fetchZabbixSnapshot(),
   ]);
 
-  // 单租户视图：按 iTop organization 过滤。租户锚点用 iTop org（当前唯一
+  // 单租户视图：按 organization 过滤。租户锚点用 CMDB org（当前唯一
   // 已经落在资源上的边界）；dc_orgs 的企业/机房仍用于看板的层级导航。
   const scoped = (rows: ItopEntry[]): ItopEntry[] => (
     org ? rows.filter(e => fieldStr(e.fields, 'org_id') === org) : rows
@@ -518,63 +406,28 @@ export async function buildResourceStats(
     ? physicalInterfaces.filter(e => scopeIds.has(fieldNum(e.fields, 'connectableci_id')))
     : rawIpInterfaces;
 
-  // ---- Zabbix：内核 + 物理机在线状态 ----
+  // ---- 内核 / 可用性：全部来自 cipipe CMDB ----
+  // Zabbix 的 host.get / system.uname / system.sw.os 已在 cipipe 采集侧落库，
+  // 资源统计不再直连 Zabbix；这里只读 CI 属性。
   const kernelCounts = new Map<string, number>();
   const kernelFullCounts = new Map<string, number>();
   const windowsBuildCounts = new Map<string, number>();
-  const availabilityByIp = new Map<string, 'online' | 'offline' | 'unknown'>();
-  const availabilityByName = new Map<string, 'online' | 'offline' | 'unknown'>();
-
-  const zabbixConfigured = zabbix !== null;
-  // 单租户视图下，内核统计只取该租户资源匹配到的 Zabbix 主机；
-  // 否则会出现「租户只有 3 台机器，内核分布却有 400 台」。
-  const orgHostIds = new Set<string>();
-  if (org && zabbix) {
-    const orgIps = new Set<string>();
-    const orgNames = new Set<string>();
-    for (const e of [...cleanServers, ...cleanVms]) {
-      const ip = fieldStr(e.fields, 'managementip');
-      const name = fieldStr(e.fields, 'name');
-      if (ip) orgIps.add(ip);
-      if (name) orgNames.add(name.toLowerCase());
-    }
-    for (const host of zabbix.hosts) {
-      const ifs = Array.isArray(host.interfaces) ? host.interfaces : [];
-      const hit = ifs.some(i => (i.ip && orgIps.has(i.ip.trim()))
-        || (i.dns && orgIps.has(i.dns.trim())))
-        || orgNames.has(host.host.trim().toLowerCase())
-        || (host.name ? orgNames.has(host.name.trim().toLowerCase()) : false);
-      if (hit) orgHostIds.add(String(host.hostid));
+  let zbxHosts = 0;
+  let hostsWithKernel = 0;
+  for (const entry of [...cleanServers, ...cleanVms]) {
+    if (fieldStr(entry.fields, 'zbx_hostid')) zbxHosts += 1;
+    const raw = fieldStr(entry.fields, 'os_text') || fieldStr(entry.fields, 'os_raw');
+    const parsed = parseKernel(raw);
+    if (!parsed) continue;
+    hostsWithKernel += 1;
+    if (parsed.kind === 'windows') {
+      windowsBuildCounts.set(parsed.major, (windowsBuildCounts.get(parsed.major) ?? 0) + 1);
+    } else {
+      kernelCounts.set(parsed.major, (kernelCounts.get(parsed.major) ?? 0) + 1);
+      kernelFullCounts.set(parsed.full, (kernelFullCounts.get(parsed.full) ?? 0) + 1);
     }
   }
-  if (zabbix) {
-    for (const host of zabbix.hosts) {
-      const ifs = Array.isArray(host.interfaces) ? host.interfaces : [];
-      let state: 'online' | 'offline' | 'unknown' = 'unknown';
-      if (host.status !== '1') {
-        if (ifs.some(i => i.available === '1')) state = 'online';
-        else if (ifs.some(i => i.available === '2')) state = 'offline';
-      }
-      for (const i of ifs) {
-        if (i.ip && i.ip.trim()) availabilityByIp.set(i.ip.trim(), state);
-        if (i.dns && i.dns.trim()) availabilityByIp.set(i.dns.trim(), state);
-      }
-      availabilityByName.set(host.host.trim().toLowerCase(), state);
-      if (host.name) availabilityByName.set(host.name.trim().toLowerCase(), state);
-    }
-
-    for (const [hostid, raw] of zabbix.osText.entries()) {
-      if (org && !orgHostIds.has(String(hostid))) continue;
-      const parsed = parseKernel(raw);
-      if (!parsed) continue;
-      if (parsed.kind === 'windows') {
-        windowsBuildCounts.set(parsed.major, (windowsBuildCounts.get(parsed.major) ?? 0) + 1);
-      } else {
-        kernelCounts.set(parsed.major, (kernelCounts.get(parsed.major) ?? 0) + 1);
-        kernelFullCounts.set(parsed.full, (kernelFullCounts.get(parsed.full) ?? 0) + 1);
-      }
-    }
-  }
+  const zabbixConfigured = zbxHosts > 0;
 
   // ---- 物理机运行状态 ----
   let srvInUse = 0;
@@ -584,15 +437,13 @@ export async function buildResourceStats(
   for (const entry of cleanServers) {
     const name = fieldStr(entry.fields, 'name');
     const ip = fieldStr(entry.fields, 'managementip');
+    const avail = fieldStr(entry.fields, 'zbx_available').toLowerCase();
     let state: 'online' | 'offline' | 'unknown' | undefined;
-    if (zabbixConfigured) {
-      state = (ip && availabilityByIp.get(ip))
-        || availabilityByIp.get(name)
-        || availabilityByName.get(name.toLowerCase());
-      if (state !== undefined) monitored += 1;
-    }
+    if (avail === 'online') { state = 'online'; monitored += 1; }
+    else if (avail === 'offline') { state = 'offline'; monitored += 1; }
+    else if (avail === 'disabled' || avail === 'unknown') { state = 'unknown'; monitored += 1; }
     if (!state) {
-      // 兜底：iTop 生命周期。production=在用，obsolete=停用，其余未知
+      // 兜底：CMDB 生命周期。production=在用，obsolete=停用，其余未知
       const status = fieldStr(entry.fields, 'status').toLowerCase();
       state = status === 'production' ? 'online' : status === 'obsolete' ? 'offline' : 'unknown';
     }
@@ -786,7 +637,7 @@ export async function buildResourceStats(
   // ---- 数据缺口 ----
   const gaps: string[] = [];
   if (org) {
-    gaps.push(`租户视图：只统计 iTop organization=${org} 下的 CI；物理机在线状态与内核按该组织资源匹配。`);
+    gaps.push(`租户视图：只统计 organization=${org} 下的 CI；在线状态与内核来自 cipipe 已采集属性。`);
   }
   if (cleanServers.length - serversWithOs > 0) {
     gaps.push(`物理机操作系统字段覆盖 ${serversWithOs}/${cleanServers.length}，未填写的计入「未采集」，未做猜测。`);
@@ -798,12 +649,12 @@ export async function buildResourceStats(
     );
   }
   if (!zabbixConfigured) {
-    gaps.push('Zabbix 未配置或不可达：内核版本与物理机在线状态未采集，物理机状态已回退到 iTop 生命周期。');
-  } else if (kernelCounts.size === 0) {
-    gaps.push('Zabbix 未返回 system.sw.os / system.uname 中的内核信息，内核版本统计为空。');
+    gaps.push('cipipe 尚未采到 Zabbix 可用性（zbx_available）：物理机在线状态回退到 CMDB 生命周期。');
+  } else if (kernelCounts.size === 0 && windowsBuildCounts.size === 0) {
+    gaps.push('cipipe 尚未采到内核原文（os_text/os）：内核版本统计为空。');
   }
   if (zabbixConfigured && monitored < cleanServers.length) {
-    gaps.push(`物理机与 Zabbix 监控主机匹配 ${monitored}/${cleanServers.length}，未匹配的按 iTop 生命周期兜底判定。`);
+    gaps.push(`物理机可用性覆盖 ${monitored}/${cleanServers.length}，其余按 CMDB 生命周期兜底判定。`);
   }
   if (cleanVolumes.length > 0 && volumeMounts.length === 0) {
     gaps.push('存储卷 → 主机挂载关系未采集（lnkServerToVolume=0），存储轴只能到「存储系统 ← 卷」。');
@@ -811,15 +662,6 @@ export async function buildResourceStats(
   if (dbServers.length > 0 && dbTopology.some(t => t.name === '未归类' && t.count > 0)) {
     gaps.push(`数据库实例拓扑未归类 ${dbTopology.find(t => t.name === '未归类')?.count ?? 0} 个，单点/RAC 身份不明确。`);
   }
-
-  const hostsWithKernel = zabbix
-    ? (org
-      ? [...orgHostIds].filter(id => zabbix.osText.has(id)).length
-      : zabbix.osText.size)
-    : 0;
-  const zabbixHosts = zabbix
-    ? (org ? orgHostIds.size : zabbix.hosts.length)
-    : 0;
 
   const stats: ResourceStats = {
     generatedAt: new Date().toISOString(),
@@ -875,7 +717,7 @@ export async function buildResourceStats(
         vmsWithOs,
         vmsTotal: cleanVms.length,
         hostsWithKernel,
-        zabbixHosts,
+        zabbixHosts: zbxHosts,
       },
     },
     network: {

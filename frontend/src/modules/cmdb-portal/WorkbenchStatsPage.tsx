@@ -188,7 +188,7 @@ function SourceTag({ stats }: { stats: ResourceStats }) {
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Tag color="blue">CMDB · cipipe</Tag>
       <Tag color={stats.source.zabbix ? 'green' : 'default'}>
-        监控 · Zabbix {stats.source.zabbix ? '已连接' : '未连接'}
+        监控 · Zabbix {stats.source.zabbix ? '已采集（经 cipipe）' : '未采集'}
       </Tag>
       {stats.source.cached && <Tag>缓存</Tag>}
       <span className="text-text-tertiary">
