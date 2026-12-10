@@ -2,10 +2,10 @@
  * CMDB 看板 — 多维度 CI 关系拓扑（2026-11-28 实装，2026-11-29 加三级层级）
  *
  * 数据源：
- *   · /dc/ci-relations — 后端从 iTop 全量建图（网络邻接读 CMDB 的
+ *   · /dc/ci-relations — 后端从 cipipe 全量建图（网络邻接读 CMDB 的
  *     lnkConnectableCIToNetworkDevice，由 cipipe netadj 治理后写入）
  *   · /dc/hierarchy    — 组织 → 机房 → 机柜 三级导航（组织取 cipipe Organization（与 CI / 数据域同一口径），
- *     机房取 iTop Location，机柜取 iTop Rack，归属用 physicaldevice.location_id）
+ *     机房取 cipipe Location，机柜取 cipipe Rack，归属用 physicaldevice.location_id）
  *
  * 视图：
  *   · 多维度拓扑（默认）：以 CI 为中心的径向辐射，六条关系轴同时在场
@@ -255,7 +255,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
     return (
       <div className={embedded ? '' : 'p-6 max-w-4xl mx-auto'}>
         {!embedded && <h1 className="text-2xl font-bold text-text-primary mb-2">CMDB看板</h1>}
-        <p className="text-text-secondary text-sm">正在从 iTop 构建全量 CI 关系图…（首次约 5–8 秒）</p>
+        <p className="text-text-secondary text-sm">正在从 cipipe 构建全量 CI 关系图…（首次约 5–8 秒）</p>
       </div>
     );
   }
@@ -426,7 +426,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
 
           {dbView.hostsNoRack > 0 && (
             <div className="mb-3 rounded-lg border border-amber-300/60 bg-amber-50 dark:bg-amber-500/5 px-3 py-2 text-[11.5px] text-amber-700 dark:text-amber-500 leading-relaxed">
-              承载数据库的 <b>{dbView.hostTotal}</b> 台宿主中，<b>{dbView.hostsNoRack}</b> 台在 iTop 里没有机柜归属
+              承载数据库的 <b>{dbView.hostTotal}</b> 台宿主中，<b>{dbView.hostsNoRack}</b> 台在 CMDB 里没有机柜归属
               （其中 {dbView.vmHosts} 台是虚拟机）。
               所以从「机房 → 机柜 → 设备」一路展开**看不到数据库实例** —— 断的是位置链，不是数据库层没连上。
               本视图直接从集群与宿主进入，不依赖机柜。
@@ -578,7 +578,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
             {[
-              { l: '真实 CI 总数', v: s.total.toLocaleString(), sub: `iTop 原始 ${s.totalRaw.toLocaleString()}` },
+              { l: '真实 CI 总数', v: s.total.toLocaleString(), sub: `CMDB 原始 ${s.totalRaw.toLocaleString()}` },
               { l: '剩余墓碑残渣', v: s.dupCount.toLocaleString(), sub: '__DUP_* 待清（治理后应归零）', warn: s.dupCount > 0 },
               { l: '孤立对象', v: s.isolated.toLocaleString(), sub: '无任何上下级关系', warn: s.isolated > 0 },
               { l: '关联质量', v: `${quality}%`, sub: `数字外键 ${s.idJoin} 条${s.nameFallback ? ` · 降级 ${s.nameFallback}` : ''}` },

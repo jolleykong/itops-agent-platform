@@ -45,7 +45,7 @@ export interface RelNode {
   /**
    * 操作系统（方案 A：设备属性，不是独立节点）
    *
-   * 来自 iTop 的 Server.osfamily_name / osversion_name，由 cipipe 从
+   * 来自 CMDB 的 Server.osfamily_name / osversion_name，由 cipipe 从
    * Zabbix 的 system.sw.os / system.uname 解析后写入。
    * 只有大类没有版本时（模板兜底）osVersion 为空。
    */

@@ -1,12 +1,12 @@
 /**
  * WorkbenchStatsPage — 资源工作台 · 资源统计总览
  *
- * 数据源：GET /dc/resource-stats（iTop CMDB + Zabbix 监控侧，只读）
+ * 数据源：GET /dc/resource-stats（cipipe CMDB + Zabbix 监控侧，只读）
  *
  * 设计原则（2026-12-07 用户要求）：
  *   1. 按资源类型拆开统计，不合并成一个模糊「资源总数」；
- *   2. 物理机 / 虚拟机再分「在用 / 关机 / 未知」；虚拟机用 iTop power_state，
- *      物理机优先用 Zabbix 接口可用性，未匹配时回退 iTop 生命周期；
+ *   2. 物理机 / 虚拟机再分「在用 / 关机 / 未知」；虚拟机用 CMDB power_state，
+ *      物理机优先用 Zabbix 接口可用性，未匹配时回退 CMDB 生命周期；
  *   3. 操作系统按大类（Windows / Linux / Unix）→ 发行版 → 版本逐层下钻；
  *   4. 内核版本来自 Zabbix system.uname，按 major.minor 归并；
  *   5. 数据缺口显式列出（覆盖率、未采集项），不让 0 看起来像真实值。
@@ -29,7 +29,7 @@ const CmdbTopology = lazy(() => import('../dc/pages/CmdbTopology'));
 interface CountItem {
   name: string;
   count: number;
-  /** 原始 iTop 类名（types 分布用，点击可跳到 CI 明细按类筛选） */
+  /** 原始 CMDB 类名（types 分布用，点击可跳到 CI 明细按类筛选） */
   class?: string;
 }
 
@@ -186,7 +186,7 @@ function StateSegments({
 function SourceTag({ stats }: { stats: ResourceStats }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <Tag color="blue">CMDB · iTop</Tag>
+      <Tag color="blue">CMDB · cipipe</Tag>
       <Tag color={stats.source.zabbix ? 'green' : 'default'}>
         监控 · Zabbix {stats.source.zabbix ? '已连接' : '未连接'}
       </Tag>
@@ -214,7 +214,7 @@ function splitOsVersion(name: string, families: string[]): { family?: string; ve
   return { family: fam, version: version || undefined };
 }
 
-/** 数据库形态中文标签 → iTop/cipipe 原始值（CI 图里存的是原始值） */
+/** 数据库形态中文标签 → CMDB/cipipe 原始值（CI 图里存的是原始值） */
 const DB_TOPO_VALUE: Record<string, string> = {
   'RAC 成员': 'rac-member',
   '独立实例': 'standalone',
@@ -420,7 +420,7 @@ export default function WorkbenchStatsPage() {
                 {[
                   {
                     key: 'total', label: '真实 CI 总数', value: relStats?.total,
-                    sub: relStats ? `iTop 原始 ${relStats.totalRaw} 条${relStats.osNodes ? ` · OS 层另计 ${relStats.osNodes}` : ''}` : '加载中…',
+                    sub: relStats ? `CMDB 原始 ${relStats.totalRaw} 条${relStats.osNodes ? ` · OS 层另计 ${relStats.osNodes}` : ''}` : '加载中…',
                     color: '', onClick: () => openRelations({}, '全部 CI'),
                   },
                   {
@@ -466,7 +466,7 @@ export default function WorkbenchStatsPage() {
                 ))}
               </Row>
 
-              {/* 关键资源数量（点击按 iTop 类下钻） */}
+              {/* 关键资源数量（点击按 CMDB 类下钻） */}
               <Row gutter={[12, 12]} className="mb-4">
                 <Col xs={12} sm={8} lg={6} xl={3}>
                   <Card size="small" hoverable className="cursor-pointer" onClick={() => openRelations({}, '全部 CI')}><Statistic title="CMDB 对象" value={stats.totals.ci} prefix={<Boxes size={14} />} /></Card>
@@ -530,7 +530,7 @@ export default function WorkbenchStatsPage() {
                     title={<span className="flex items-center gap-2"><Activity size={15} /> 运行状态细分</span>}
                     extra={
                       <span className="text-xs text-text-tertiary">
-                        物理机判定：{stats.power.servers.basis === 'zabbix' ? 'Zabbix 可用性' : 'iTop 生命周期'}
+                        物理机判定：{stats.power.servers.basis === 'zabbix' ? 'Zabbix 可用性' : 'CMDB 生命周期'}
                       </span>
                     }
                   >
@@ -546,7 +546,7 @@ export default function WorkbenchStatsPage() {
                       </div>
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-sm font-medium">虚拟机（iTop power_state）</span>
+                          <span className="text-sm font-medium">虚拟机（CMDB power_state）</span>
                           <span className="text-xs text-text-tertiary">业务口径：运行 / 关机 / 挂起</span>
                         </div>
                         <StateSegments
@@ -561,7 +561,7 @@ export default function WorkbenchStatsPage() {
                         />
                       </div>
                       <div>
-                        <div className="text-sm font-medium mb-2">物理机生命周期（iTop status）</div>
+                        <div className="text-sm font-medium mb-2">物理机生命周期（CMDB status）</div>
                         <div className="flex flex-wrap gap-2">
                           {stats.serverLifecycle.map(item => {
                             const m = item.name.match(/（([^）]+)）/);

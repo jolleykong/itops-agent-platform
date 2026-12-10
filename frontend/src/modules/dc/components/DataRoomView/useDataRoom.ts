@@ -68,9 +68,9 @@ interface UseDataRoomReturn {
   selectedRack: Rack3D | null;
   rackSlots: SlotInfo[];
   rackSlotsMap: Record<string, SlotInfo[]>;
-  /** 柜内"挂了机柜但 U 位为空"的设备（iTop 实况，不占位） */
+  /** 柜内"挂了机柜但 U 位为空"的设备（CMDB 实况，不占位） */
   rackUnplaced: UnplacedDevice[];
-  /** 缓存刷新时间（看板只读缓存，不直连 iTop） */
+  /** 缓存刷新时间（看板只读缓存，不直连上游 API） */
   refreshedAt: string | null;
   slotDetailOpen: boolean;
   startTime: number;
@@ -141,7 +141,7 @@ export default function useDataRoom(): UseDataRoomReturn {
         }
         setRackSlotsMap(slotsByRack);
 
-        // iTop 里挂着机柜但没有 U 的设备：按机柜收着，机柜面板要显式列出来
+        // CMDB 里挂着机柜但没有 U 的设备：按机柜收着，机柜面板要显式列出来
         const rawUnplaced = ((slotsRes.data?.data?.unplaced ?? []) as UnplacedDevice[]);
         const unByRack: Record<string, UnplacedDevice[]> = {};
         for (const u of rawUnplaced) {
@@ -200,7 +200,7 @@ export default function useDataRoom(): UseDataRoomReturn {
     };
 
     load();
-    // 轮询：位置由 cipipe → iTop 决定，人改完台账应能在看板上尽快看到，
+    // 轮询：位置由 cipipe 台账决定，人改完台账应能在看板上尽快看到，
     // 所以不清一次拉到底就完（2026-12-04 用户要求"实时"）。
     const timer = window.setInterval(() => {
       if (!cancelled && document.visibilityState === 'visible') load();

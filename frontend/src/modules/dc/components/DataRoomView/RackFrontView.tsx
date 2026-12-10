@@ -51,9 +51,9 @@ function unwrapCiResp(data: unknown): CiChainResp | null {
   return (d as CiChainResp) ?? null;
 }
 
-/** iTop 类 → 中文展示名
- *  VmOs 是本地虚拟类（非 iTop 类）：-VM 后缀对象背后真正承载业务的「操作系统层」CI，
- *  iTop 里它同样存成 VirtualMachine，但语义是 OS，故单独命名以免与虚拟化层的虚拟机混淆。 */
+/** CMDB 类 → 中文展示名
+ *  VmOs 是本地虚拟类（非 CMDB 类）：-VM 后缀对象背后真正承载业务的「操作系统层」CI，
+ *  CMDB 里它同样存成 VirtualMachine，但语义是 OS，故单独命名以免与虚拟化层的虚拟机混淆。 */
 const ciClassLabel: Record<string, string> = {
   Server: '物理服务器',
   VirtualMachine: '虚拟机',
@@ -76,7 +76,7 @@ const ciClassLabel: Record<string, string> = {
   NetPeer: 'CDP 邻接设备',
 };
 
-/** iTop status 枚举 → 状态点颜色 */
+/** CMDB status 枚举 → 状态点颜色 */
 function ciStatusDot(status?: string): string {
   if (!status) return 'bg-slate-600';
   if (status === 'obsolete' || status === 'offline') return 'bg-red-400';
@@ -87,9 +87,9 @@ function ciStatusDot(status?: string): string {
 interface Props {
   rack: Rack3D;
   slots: SlotInfo[];
-  /** iTop 里挂着机柜但 U 位为空/0 的设备（不占位，但必须列出来） */
+  /** CMDB 里挂着机柜但 U 位为空/0 的设备（不占位，但必须列出来） */
   unplaced?: Array<{ device_name: string; device_type: string; reason: string }>;
-  /** 缓存刷新时间（ISO）；看板只读缓存，不直连 iTop */
+  /** 缓存刷新时间（ISO）；看板只读缓存，不直连上游 API */
   refreshedAt?: string | null;
   onClose: () => void;
   scheme: DcScheme;
@@ -362,12 +362,12 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
               </div>
             </div>
           )}
-          {/* 未登记 U 位（iTop 里挂了机柜但 U 为空/0）：不占位，但必须看得见，
+          {/* 未登记 U 位（CMDB 里挂了机柜但 U 为空/0）：不占位，但必须看得见，
               否则"被裁决腾位"的设备会像凭空消失一样从看板上掉下去 */}
           {unplaced.length > 0 && (
             <div className="mt-3 pt-2 border-t" style={{ borderColor: scheme.freeSegBg }}>
               <p className="text-[10px] mb-1" style={{ color: scheme.modalTextMuted }}>
-                未登记 U 位（iTop 挂着机柜、U 为空/0，不占位）：{unplaced.length} 台
+                未登记 U 位（CMDB 挂着机柜、U 为空/0，不占位）：{unplaced.length} 台
               </p>
               {unplaced.map(u => (
                 <div key={u.device_name} className="flex items-center gap-1.5 text-[11px] leading-5" style={{ color: scheme.text }}>
@@ -380,10 +380,10 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
           )}
         </div>
 
-        {/* 数据新鲜度：位置来自 iTop 的缓存（60s 刷新），此处显式告知，避免"看着像实时" */}
+        {/* 数据新鲜度：位置来自 cipipe 缓存（60s 刷新），此处显式告知，避免"看着像实时" */}
         <div className="px-4 pb-1 shrink-0 text-[10px]" style={{ color: scheme.modalTextMuted }}>
           {refreshedAt
-            ? `U 位数据取自 iTop 缓存 · 更新于 ${new Date(refreshedAt).toLocaleTimeString('zh-CN', { hour12: false })}`
+            ? `U 位数据取自 cipipe 缓存 · 更新于 ${new Date(refreshedAt).toLocaleTimeString('zh-CN', { hour12: false })}`
             : 'U 位数据尚未同步（等待首次刷新）'}
         </div>
 

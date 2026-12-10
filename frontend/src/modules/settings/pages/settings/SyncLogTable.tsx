@@ -1,8 +1,8 @@
 /**
- * 同步日志表格组件(从 ITopSyncSettings 拆出,避免主文件超 500 行)
+ * 同步日志表格组件(从 CipipeSyncSettings 拆出,避免主文件超 500 行)
  *
  * 2026-11-26 改版：详情列不再 `truncate` 成一句话。
- * 原来的 `max-w-xs truncate` 会把 iTop 报错、SQL 冲突、字段校验等真实原因整段切掉，
+ * 原来的 `max-w-xs truncate` 会把 CMDB 报错、SQL 冲突、字段校验等真实原因整段切掉，
  * 界面上只剩「同步完成，但有 N 个错误」这种总结，根本无法排查。
  * 现在：默认单行省略（保持表格紧凑），点击行/「展开」看完整文本（保留换行、可全选），
  * 并提供一键复制；顶部可切「仅看失败」，便于直接定位。
@@ -194,7 +194,7 @@ export default function SyncLogTable({ logs }: { logs: SyncLog[] | undefined }) 
                                   <span className="text-text-tertiary">表: {log.platform_table}</span>
                                 )}
                                 {log.itop_id && (
-                                  <span className="text-text-tertiary">iTop: {log.itop_id}</span>
+                                  <span className="text-text-tertiary">CMDB: {log.itop_id}</span>
                                 )}
                               </div>
                             </>

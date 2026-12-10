@@ -26,7 +26,7 @@ import SyncLogTable, { type SyncLog } from './SyncLogTable';
 // 类型
 // ============================================================
 
-interface ITopConfig {
+interface CipipeConfig {
   apiBase: string;
   authUser: string;
   syncEnabled: boolean;
@@ -63,7 +63,7 @@ interface SyncResult {
 // 常量
 // ============================================================
 
-const initialConfig: ITopConfig = {
+const initialConfig: CipipeConfig = {
   apiBase: '',
   authUser: 'admin',
   syncEnabled: false,
@@ -84,10 +84,10 @@ const CI_TYPE_ICONS: Record<string, typeof Server> = {
 // 主组件
 // ============================================================
 
-export default function ITopSyncSettings() {
+export default function CipipeSyncSettings() {
   const queryClient = useQueryClient();
 
-  const [config, setConfig] = useState<ITopConfig>(initialConfig);
+  const [config, setConfig] = useState<CipipeConfig>(initialConfig);
   const [authToken, setAuthToken] = useState(''); // 单独管理 token 输入
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
@@ -95,11 +95,11 @@ export default function ITopSyncSettings() {
   const [syncMessage, setSyncMessage] = useState('');
 
   // --- 加载配置（queryFn 只负责取数，setState 通过 useEffect 同步，避免覆盖用户输入）---
-  const { data: remoteConfig } = useQuery<ITopConfig>({
-    queryKey: ['itopConfig'],
+  const { data: remoteConfig } = useQuery<CipipeConfig>({
+    queryKey: ['cipipeConfig'],
     queryFn: async () => {
       const { data } = await api.get('/cmdb-sync/config');
-      return data as ITopConfig;
+      return data as CipipeConfig;
     },
   });
 
@@ -110,7 +110,7 @@ export default function ITopSyncSettings() {
 
   // --- 加载同步状态 ---
   const { data: syncStatus, refetch: refetchStatus } = useQuery<SyncStatus>({
-    queryKey: ['itopSyncStatus'],
+    queryKey: ['cipipeSyncStatus'],
     queryFn: async () => {
       const { data } = await api.get('/cmdb-sync/status');
       return data as SyncStatus;
@@ -121,7 +121,7 @@ export default function ITopSyncSettings() {
   // --- 加载日志 ---
   // 200 条：同步一轮就有上千条明细，30 条会把错误挤掉；完整错误需要上下文才看得懂
   const { data: syncLogs } = useQuery<SyncLog[]>({
-    queryKey: ['itopSyncLogs'],
+    queryKey: ['cipipeSyncLogs'],
     queryFn: async () => {
       const { data } = await api.get('/cmdb-sync/logs', { params: { limit: 200 } });
       return data as SyncLog[];
@@ -146,7 +146,7 @@ export default function ITopSyncSettings() {
     },
     onMutate: () => setSaveStatus('saving'),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['itopConfig'] });
+      queryClient.invalidateQueries({ queryKey: ['cipipeConfig'] });
       setSaveStatus('saved');
       setAuthToken(''); // 清空 token 输入框
       setTimeout(() => setSaveStatus('idle'), 2000);
@@ -193,8 +193,8 @@ export default function ITopSyncSettings() {
     onMutate: () => setSyncMessage(''),
     onSuccess: (data) => {
       setSyncMessage(data.message);
-      queryClient.invalidateQueries({ queryKey: ['itopSyncStatus'] });
-      queryClient.invalidateQueries({ queryKey: ['itopSyncLogs'] });
+      queryClient.invalidateQueries({ queryKey: ['cipipeSyncStatus'] });
+      queryClient.invalidateQueries({ queryKey: ['cipipeSyncLogs'] });
       refetchStatus();
     },
     onError: (err: unknown) => {
@@ -206,7 +206,7 @@ export default function ITopSyncSettings() {
   const handleTest = () => {
     if (!config.apiBase.trim()) {
       setTestStatus('error');
-      setTestMessage('请先填写 iTop API 地址');
+      setTestMessage('请先填写 cipipe API 地址');
       setTimeout(() => setTestStatus('idle'), 3000);
       return;
     }

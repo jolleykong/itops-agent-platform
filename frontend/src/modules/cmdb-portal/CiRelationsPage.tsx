@@ -1,7 +1,7 @@
 /**
  * CiRelationsPage — CMDB CI 关系查询与明细
  *
- * 数据源：GET /dc/ci-relations（后端一次构建全量关系图：iTop 批量 OQL + cipipe 观测）
+ * 数据源：GET /dc/ci-relations（后端一次构建全量关系图：cipipe CMDB 批量查询 + cipipe 观测）
  *
  * 定位（2026-12-07 用户定则）：
  *   这是 aiops 平台内的 CI 关系查询/展示页，不是占位看板。
@@ -30,13 +30,13 @@ interface RelNode {
   parents: number;
   axes: RelAxis[];
   dims: { network?: string; host?: string; storage?: string };
-  /** 操作系统（iTop osfamily/osversion，cipipe 解析后写入） */
+  /** 操作系统（CMDB osfamily/osversion，cipipe 解析后写入） */
   osFamily?: string;
   osVersion?: string;
   /** 品牌 / 型号（Server / NetworkDevice / StorageSystem） */
   brand?: string;
   model?: string;
-  /** 虚拟机电源态（iTop power_state） */
+  /** 虚拟机电源态（CMDB power_state） */
   powerState?: string;
   /** 数据库实例拓扑形态（cipipe 派生） */
   dbTopology?: string;
@@ -325,7 +325,7 @@ export default function CiRelationsPage() {
   if (loading) {
     return (
       <div className="cmdb-proto" style={{ padding: '18px 22px' }}>
-        <div className="note">正在构建 CMDB 关系图（iTop 按类批量拉取 + cipipe 观测合并），首次加载约需数秒…</div>
+        <div className="note">正在构建 CMDB 关系图（cipipe 按类批量拉取 + cipipe 观测合并），首次加载约需数秒…</div>
       </div>
     );
   }
@@ -396,22 +396,22 @@ export default function CiRelationsPage() {
   const querySource = qCi
     ? '单对象关系查询（每条关系的来源见展开明细）'
     : (qOsFamily || qOsVersion)
-      ? 'iTop osfamily/osversion（cipipe 由 Zabbix / vCenter 解析后写入）'
+      ? 'CMDB osfamily/osversion（cipipe 由 Zabbix / vCenter 解析后写入）'
       : qDbTopology
-        ? 'iTop db_topology（cipipe 派生）'
+        ? 'CMDB db_topology（cipipe 派生）'
         : qBrand
-          ? 'iTop brand_name（CMDB 资产属性）'
+          ? 'CMDB brand_name（CMDB 资产属性）'
           : qPowerState
-            ? 'iTop VirtualMachine.power_state（vCenter）'
+            ? 'CMDB VirtualMachine.power_state（vCenter）'
             : qHost
-              ? 'iTop virtualhost_id（宿主轴）'
-              : 'iTop CMDB 对象 + cipipe 关系图（每条关系的来源见展开明细）';
+              ? 'CMDB virtualhost_id（宿主轴）'
+              : 'cipipe CMDB 对象 + cipipe 关系图（每条关系的来源见展开明细）';
 
   return (
     <div className="cmdb-proto" style={{ padding: '18px 22px 60px', maxWidth: 1600, margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
         <div style={{ fontSize: 12, color: '#6b7280' }}>
-          数据来自 iTop 实时关系图 · 生成时间 {new Date(graph.generatedAt).toLocaleString('zh-CN', { hour12: false })}
+          数据来自 cipipe CMDB 关系图 · 生成时间 {new Date(graph.generatedAt).toLocaleString('zh-CN', { hour12: false })}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Checkbox checked={includeDup} disabled={qDup} onChange={e => setIncludeDup(e.target.checked)}>

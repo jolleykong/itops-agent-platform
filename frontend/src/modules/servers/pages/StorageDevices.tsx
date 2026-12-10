@@ -7,7 +7,7 @@ import type { Server } from './types';
  * 存储设备页（2026-11-24）
  * 数据源：/servers?category=storage —— servers 表中按资产分层规则识别的存储设备
  * （Unity 系列存储、台账登记的 NBU/备份存储等）。
- * iTop StorageSystem 同步的无 IP 存储在机房 3D 以占位形式展示，不在本页范围。
+ * cipipe CMDB StorageSystem 同步的无 IP 存储在机房 3D 以占位形式展示，不在本页范围。
  */
 export default function StorageDevices() {
   const { data: servers, isLoading, refetch, isFetching } = useQuery({
@@ -50,7 +50,7 @@ export default function StorageDevices() {
               <HardDrive className="w-12 h-12 mx-auto text-text-tertiary mb-4" />
               <p className="text-text-secondary">暂无存储设备</p>
               <p className="text-sm text-text-tertiary mt-2">
-                在 iTop CMDB 或台账中登记存储设备后，同步将自动归入此页
+                在 cipipe CMDB 或台账中登记存储设备后，同步将自动归入此页
               </p>
             </div>
           ) : (

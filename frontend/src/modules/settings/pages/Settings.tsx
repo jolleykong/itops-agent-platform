@@ -16,7 +16,7 @@ import BackupSettings from '../../backup/pages/BackupSettings';
 import SecuritySettings from './settings/SecuritySettings';
 import GeneralSettings from './settings/GeneralSettings';
 import QAnythingSettings from './settings/QAnythingSettings';
-import ITopSyncSettings from './settings/ITopSyncSettings';
+import CipipeSyncSettings from './settings/CipipeSyncSettings';
 import MenuSettings from './settings/MenuSettings';
 
 interface TabDef {
@@ -42,7 +42,7 @@ export default function Settings() {
     { id: 'qanything', name: t('dashboard.knowledge'), icon: BookOpen },
     { id: 'notifications', name: t('settings.monitoring'), icon: Bell },
     { id: 'database', name: t('settings.backup'), icon: Database },
-    { id: 'itop', name: 'cipipe CMDB', icon: Network },
+    { id: 'cipipe', name: 'cipipe CMDB', icon: Network },
     { id: 'menu', name: '菜单布局', icon: LayoutGrid },
     { id: 'security', name: t('settings.security'), icon: Shield },
   ];
@@ -87,7 +87,7 @@ export default function Settings() {
               {activeTab === 'qanything' && <QAnythingSettings />}
               {activeTab === 'notifications' && <NotificationSettings />}
               {activeTab === 'database' && <BackupSettings />}
-              {activeTab === 'itop' && <ITopSyncSettings />}
+              {activeTab === 'cipipe' && <CipipeSyncSettings />}
               {activeTab === 'menu' && <MenuSettings />}
               {activeTab === 'security' && (
                 <div className="space-y-6">
