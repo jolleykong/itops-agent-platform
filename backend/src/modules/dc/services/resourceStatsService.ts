@@ -342,7 +342,7 @@ export async function buildResourceStats(
     rawFunctionalCi,
     physicalInterfaces,
   ] = await Promise.all([
-    fetchClass('Server', 'name,status,managementip,osfamily_id,osfamily_name,osversion_id,osversion_name,brand_name,model_name,serialnumber,org_id,zbx_available,zbx_status,zbx_hostid,os_text,os_raw'),
+    fetchClass('Server', 'name,status,managementip,osfamily_id,osfamily_name,osversion_id,osversion_name,brand_name,model_name,serialnumber,org_id,zbx_available,zbx_status,zbx_hostid,os_text,os_uname,os_raw'),
     fetchClass('VirtualMachine', 'name,power_state,managementip,virtualhost_id,virtualhost_id_friendlyname,osfamily_id,osfamily_name,osversion_id,osversion_name,org_id,zbx_available,zbx_status,zbx_hostid,os_text,os_raw'),
     fetchClass('Hypervisor', 'name,managementip,server_id,server_id_friendlyname,org_id'),
     fetchClass('DBServer', 'name,db_topology,db_listener_ip,dbcluster_id,dbcluster_id_friendlyname,org_id'),
@@ -416,7 +416,14 @@ export async function buildResourceStats(
   let hostsWithKernel = 0;
   for (const entry of [...cleanServers, ...cleanVms]) {
     if (fieldStr(entry.fields, 'zbx_hostid')) zbxHosts += 1;
-    const raw = fieldStr(entry.fields, 'os_text') || fieldStr(entry.fields, 'os_raw');
+    const osText = fieldStr(entry.fields, 'os_text');
+    const uname = fieldStr(entry.fields, 'os_uname');
+    const osRaw = fieldStr(entry.fields, 'os_raw');
+    // Windows 的 NT 版本只在 uname 里；inventory os（os_raw）可能是
+    // “Oracle Linux 7.9”这种发行版串，不能当内核版本，只在内核形态时才用。
+    const raw = /^Windows|Build/i.test(osText) && uname
+      ? uname
+      : (osText || (/^(Linux version|Linux \S+ \d|Windows)/i.test(osRaw) ? osRaw : ''));
     const parsed = parseKernel(raw);
     if (!parsed) continue;
     hostsWithKernel += 1;
