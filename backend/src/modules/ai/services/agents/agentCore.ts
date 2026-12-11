@@ -110,7 +110,7 @@ ${toolsSection}
 [TOOL_CALL] tool_id: {"param1": "value1", "param2": "value2"}
 
 示例：
-[TOOL_CALL] ssh-exec: {"host": "192.168.1.100", "command": "uptime"}
+[TOOL_CALL] ssh.exec: {"serverId": "srv-1", "command": "uptime"}
 [TOOL_CALL] alert.list: {"severity": "critical", "limit": 5}
 [TOOL_CALL] server.list: {"limit": 10}
 

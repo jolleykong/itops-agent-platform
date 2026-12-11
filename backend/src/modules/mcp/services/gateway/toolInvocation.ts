@@ -225,6 +225,7 @@ export function registerToolInvocationRoutes(router: Router): void {
       sessionId: req.headers['mcp-session-id'] as string | undefined,
       traceId: req.headers['x-trace-id'] as string | undefined,
       securityChecked: false,
+      rawParams: req.body as Record<string, unknown>,
     };
 
     const result = await toolRegistry.invoke(name, args as Record<string, unknown>, context);

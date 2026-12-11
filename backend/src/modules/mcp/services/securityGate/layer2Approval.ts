@@ -10,6 +10,7 @@
 import { logger } from '../../../../utils/logger';
 import type { RegisteredTool, ToolCallContext } from '../types';
 import type { SecurityCheckResult, SecurityGateConfig, ApprovalTicket } from './types';
+import { hashToolArgs } from './approvalBinding';
 
 /** 第 2 层：检查是否需要审批票据 */
 export function checkApproval(
@@ -17,6 +18,7 @@ export function checkApproval(
   approvalTickets: Map<string, ApprovalTicket>,
   tool: RegisteredTool,
   context: ToolCallContext,
+  args: Record<string, unknown> = {},
 ): SecurityCheckResult {
   if (!tool.annotations.requiresApproval) {
     return { passed: true };
@@ -47,6 +49,27 @@ export function checkApproval(
       reason: `Invalid approval ticket: ${ticketId}`,
     };
   }
+  if (ticket.toolName !== tool.name) {
+    return {
+      passed: false,
+      level: 'block',
+      reason: `Approval ticket ${ticketId} is for tool "${ticket.toolName}", not "${tool.name}"`,
+    };
+  }
+  if (ticket.userId && ticket.userId !== context.userId) {
+    return {
+      passed: false,
+      level: 'block',
+      reason: `Approval ticket ${ticketId} belongs to another user`,
+    };
+  }
+  if (ticket.usedAt) {
+    return {
+      passed: false,
+      level: 'block',
+      reason: `Approval ticket ${ticketId} has already been used`,
+    };
+  }
   if (!ticket.approved) {
     return {
       passed: false,
@@ -61,6 +84,19 @@ export function checkApproval(
       reason: `Approval ticket ${ticketId} expired`,
     };
   }
+
+  const currentHash = hashToolArgs(args);
+  if (ticket.argsHash !== currentHash) {
+    return {
+      passed: false,
+      level: 'block',
+      reason: `Approval ticket ${ticketId} was approved for different arguments`,
+    };
+  }
+
+  // 一次审批只允许一次执行：先消费票据，避免并发/重放
+  ticket.usedAt = Date.now();
+  ticket.usedBy = context.userId;
   return { passed: true };
 }
 
@@ -71,6 +107,8 @@ export function createApprovalTicket(
   userId: string,
   reason: string,
   ttlMs = 300_000, // 默认 5 分钟
+  args?: Record<string, unknown>,
+  precomputedHash?: string,
 ): ApprovalTicket {
   const ticketId = `mcp_approval_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const ticket: ApprovalTicket = {
@@ -81,6 +119,8 @@ export function createApprovalTicket(
     createdAt: Date.now(),
     expiresAt: Date.now() + ttlMs,
     approved: false,
+    argsHash: precomputedHash || hashToolArgs(args),
+    argsPreview: JSON.stringify(args ?? {}).slice(0, 800),
   };
   approvalTickets.set(ticketId, ticket);
   logger.info(
@@ -97,6 +137,8 @@ export function approve(
 ): boolean {
   const ticket = approvalTickets.get(ticketId);
   if (!ticket || Date.now() > ticket.expiresAt) return false;
+  // 职责分离：申请人不能批准自己的票据
+  if (ticket.userId === approverId) return false;
   ticket.approved = true;
   ticket.approvedBy = approverId;
   logger.info(`Approval ticket ${ticketId} approved by ${approverId}`);

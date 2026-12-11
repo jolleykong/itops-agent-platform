@@ -59,6 +59,13 @@ export interface ApprovalTicket {
   expiresAt: number;
   approved: boolean;
   approvedBy?: string;
+  /** 规范化工具参数的 SHA-256；票据只能用于完全相同的参数 */
+  argsHash: string;
+  /** 参数预览（审批人可见；截断 800 字符） */
+  argsPreview?: string;
+  /** 已使用时间（一次审批只允许执行一次） */
+  usedAt?: number;
+  usedBy?: string;
 }
 
 /** 默认安全门配置 */

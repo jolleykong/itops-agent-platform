@@ -74,8 +74,12 @@ export class SecurityGate {
     return checkReadOnly(this.ctx.config, tool);
   }
 
-  checkApprovalPublic(tool: RegisteredTool, context: ToolCallContext): SecurityCheckResult {
-    return checkApproval(this.ctx.config, this.ctx.approvalTickets, tool, context);
+  checkApprovalPublic(
+    tool: RegisteredTool,
+    context: ToolCallContext,
+    args: ToolInput = {},
+  ): SecurityCheckResult {
+    return checkApproval(this.ctx.config, this.ctx.approvalTickets, tool, context, args);
   }
 
   detectPromptInjectionPublic(args: ToolInput, depth?: number): string[] {
@@ -128,8 +132,18 @@ export class SecurityGate {
     userId: string,
     reason: string,
     ttlMs?: number,
+    args?: Record<string, unknown>,
+    argsHash?: string,
   ): ApprovalTicket {
-    return createApprovalTicket(this.ctx.approvalTickets, toolName, userId, reason, ttlMs);
+    return createApprovalTicket(
+      this.ctx.approvalTickets,
+      toolName,
+      userId,
+      reason,
+      ttlMs,
+      args,
+      argsHash,
+    );
   }
 
   approve(ticketId: string, approverId: string): boolean {

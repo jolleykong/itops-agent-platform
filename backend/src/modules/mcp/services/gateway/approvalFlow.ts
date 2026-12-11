@@ -5,7 +5,9 @@
 import type { Request, Response } from 'express';
 import type { Router } from 'express';
 import { securityGate } from '../securityGate';
+import { toolRegistry } from '../toolRegistry';
 import { externalServerManager } from '../externalServerManager';
+import { requireRole } from '../../../../middleware/auth';
 
 /**
  * 注册审批流程 + 安全审计 + 外部 MCP Server 管理路由
@@ -15,20 +17,62 @@ export function registerApprovalFlowRoutes(router: Router): void {
    * POST /api/v1/mcp/approval/create
    * 创建审批票据（用于需要审批的破坏性操作）
    */
-  router.post('/approval/create', (req: Request, res: Response) => {
+  router.post('/approval/create', (req: Request & { user?: { id: string } }, res: Response) => {
     try {
-      const { toolName, userId, reason, ttlMs } = req.body;
-      if (!toolName || !userId || !reason) {
-        res.status(400).json({ error: 'toolName, userId, and reason are required' });
+      const { toolName, userId, reason, ttlMs, args, argsHash } = req.body as {
+        toolName?: string;
+        userId?: string;
+        reason?: string;
+        ttlMs?: number;
+        args?: Record<string, unknown>;
+        argsHash?: string;
+      };
+      if (!toolName || !reason) {
+        res.status(400).json({ error: 'toolName and reason are required' });
         return;
       }
+      const tool = toolRegistry.get(toolName);
+      if (!tool) {
+        res.status(400).json({ error: `Unknown tool: ${toolName}` });
+        return;
+      }
+      if (!tool.annotations.requiresApproval) {
+        res.status(400).json({ error: `Tool ${toolName} does not require approval` });
+        return;
+      }
+
+      // 票据绑定调用者与精确参数：审批人看到的就是即将执行的参数。
+      const requester = req.user?.id || userId;
+      if (!requester) {
+        res.status(400).json({ error: 'authenticated user or userId is required' });
+        return;
+      }
+      let normalizedArgs: Record<string, unknown> | undefined;
+      if (args !== undefined) {
+        const parsed = tool.inputSchema.safeParse(args);
+        if (!parsed.success) {
+          res.status(400).json({
+            error: 'args do not match tool schema',
+            details: parsed.error.errors.map((e) => `${e.path.join('.')}: ${e.message}`),
+          });
+          return;
+        }
+        normalizedArgs = parsed.data as Record<string, unknown>;
+      }
+      if (argsHash && args !== undefined) {
+        res.status(400).json({ error: 'provide either args or argsHash, not both' });
+        return;
+      }
+      const safeTtl = Math.min(Math.max(Number(ttlMs) || 300_000, 60_000), 86_400_000);
       const ticket = securityGate.createApprovalTicket(
         toolName,
-        userId,
+        requester,
         reason,
-        ttlMs
+        safeTtl,
+        normalizedArgs,
+        typeof argsHash === 'string' && /^[a-f0-9]{64}$/i.test(argsHash) ? argsHash : undefined,
       );
-      res.json({ ticketId: ticket.ticketId, expiresAt: new Date(ticket.expiresAt).toISOString() });
+      res.json({ ticketId: ticket.ticketId, argsHash: ticket.argsHash, expiresAt: new Date(ticket.expiresAt).toISOString() });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -36,13 +80,23 @@ export function registerApprovalFlowRoutes(router: Router): void {
 
   /**
    * POST /api/v1/mcp/approval/approve
-   * 审批通过票据
+   * 审批通过票据（仅 admin；不能批准自己的票据）
    */
-  router.post('/approval/approve', (req: Request, res: Response) => {
+  router.post('/approval/approve', requireRole('admin'), (req: Request & { user?: { id: string } }, res: Response) => {
     try {
-      const { ticketId, approverId } = req.body;
+      const { ticketId } = req.body;
+      const approverId = req.user?.id;
       if (!ticketId || !approverId) {
-        res.status(400).json({ error: 'ticketId and approverId are required' });
+        res.status(400).json({ error: 'ticketId is required and caller must be authenticated' });
+        return;
+      }
+      const ticket = securityGate.getApprovalTicket(ticketId);
+      if (!ticket) {
+        res.status(404).json({ error: 'Ticket not found or expired' });
+        return;
+      }
+      if (ticket.userId === approverId) {
+        res.status(403).json({ error: 'Cannot approve your own ticket' });
         return;
       }
       const success = securityGate.approve(ticketId, approverId);
@@ -50,7 +104,7 @@ export function registerApprovalFlowRoutes(router: Router): void {
         res.status(404).json({ error: 'Ticket not found or expired' });
         return;
       }
-      res.json({ approved: true });
+      res.json({ approved: true, approvedBy: approverId });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -73,6 +127,9 @@ export function registerApprovalFlowRoutes(router: Router): void {
       reason: ticket.reason,
       approved: ticket.approved,
       approvedBy: ticket.approvedBy,
+      argsHash: ticket.argsHash,
+      argsPreview: ticket.argsPreview,
+      usedAt: ticket.usedAt ? new Date(ticket.usedAt).toISOString() : null,
       createdAt: new Date(ticket.createdAt).toISOString(),
       expiresAt: new Date(ticket.expiresAt).toISOString(),
     });

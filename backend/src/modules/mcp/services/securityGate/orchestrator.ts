@@ -41,7 +41,7 @@ export function check(
   }
 
   // --- 第 2 层：破坏性审批 ---
-  const approvalCheck = checkApproval(ctx.config, ctx.approvalTickets, tool, context);
+  const approvalCheck = checkApproval(ctx.config, ctx.approvalTickets, tool, context, args);
   if (!approvalCheck.passed) {
     audit(ctx.auditLog, ctx.config, tool.name, context, false, approvalCheck.reason, args);
     return approvalCheck;

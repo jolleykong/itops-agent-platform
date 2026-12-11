@@ -2,6 +2,7 @@ import { textResult, jsonResult } from '../shared';
 import { executeCommand } from '../../../../modules/servers/services/sshService';
 import { serversRepo } from '../../../../repositories';
 import type { CapabilityHandler } from '../../../../core/capabilities/types';
+import { shellPath, shellQuote, shellNumber } from '../shellQuote';
 
 export const serverHandlers: Record<string, CapabilityHandler> = {
   'server.list': async (args) => {
@@ -38,7 +39,8 @@ export const serverHandlers: Record<string, CapabilityHandler> = {
   },
   'ssh.viewFile': async (args, _ctx) => {
     try {
-      const command = `tail -n ${args.lines || 100} ${args.filePath}`;
+      const lines = shellNumber(args.lines, 100);
+      const command = `tail -n ${lines} ${shellPath(args.filePath)}`;
       const result = await executeCommand(args.serverId as string, command);
       return textResult(
         `文件: ${args.filePath}\n${result.stdout}${result.stderr ? `\n错误: ${result.stderr}` : ''}`,
@@ -61,7 +63,7 @@ export const serverHandlers: Record<string, CapabilityHandler> = {
   'server.processes': async (args, _ctx) => {
     try {
       const sortFlag = args.sortBy === 'mem' ? '-%mem' : '-%cpu';
-      const command = `ps aux --sort=${sortFlag} | head -${args.limit || 20}`;
+      const command = `ps aux --sort=${sortFlag} | head -${shellNumber(args.limit, 20)}`;
       const result = await executeCommand(args.serverId as string, command);
       return textResult(result.stdout);
     } catch (error: unknown) {
@@ -81,10 +83,13 @@ export const serverHandlers: Record<string, CapabilityHandler> = {
   },
   'server.findLargeFiles': async (args, _ctx) => {
     try {
-      const command = `find ${args.directory || '/'} -type f -size +${args.minSizeMB || 100}M -exec ls -lh {} \\; 2>/dev/null | head -${args.limit || 10}`;
+      const directory = String(args.directory || '/');
+      const minSizeMB = shellNumber(args.minSizeMB, 100);
+      const limit = shellNumber(args.limit, 10);
+      const command = `find ${shellPath(directory)} -type f -size +${minSizeMB}M -exec ls -lh {} \\; 2>/dev/null | head -${limit}`;
       const result = await executeCommand(args.serverId as string, command);
       return textResult(
-        `查找目录: ${args.directory || '/'}\n最小文件大小: ${args.minSizeMB || 100} MB\n${result.stdout}`,
+        `查找目录: ${directory}\n最小文件大小: ${minSizeMB} MB\n${result.stdout}`,
       );
     } catch (err) {
       return textResult(`查找大文件失败: ${(err as Error).message}`, true);
@@ -93,9 +98,9 @@ export const serverHandlers: Record<string, CapabilityHandler> = {
   'server.logs': async (args, _ctx) => {
     try {
       let command = 'journalctl';
-      if (args.unit) command += ` -u ${args.unit}`;
+      if (args.unit) command += ` -u ${shellQuote(args.unit)}`;
       if (args.level) command += ` -p ${args.level}`;
-      command += ` --since '${args.since || '1 hour ago'}' -n ${args.lines || 100}`;
+      command += ` --since ${shellQuote(args.since || '1 hour ago')} -n ${shellNumber(args.lines, 100)}`;
       const result = await executeCommand(args.serverId as string, command);
       return textResult(
         `系统日志 (${args.unit || '所有单元'}, ${args.since || '1 hour ago'}):\n${result.stdout}`,
@@ -110,7 +115,7 @@ export const serverHandlers: Record<string, CapabilityHandler> = {
       if (args.listAll) {
         command += ' list-units --type=service';
       } else if (args.unit) {
-        command += ` status ${args.unit}`;
+        command += ` status ${shellQuote(args.unit)}`;
       } else {
         command += ' --failed --type=service';
       }
