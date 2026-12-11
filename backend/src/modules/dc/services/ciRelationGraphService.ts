@@ -108,6 +108,11 @@ export interface RelNode {
     source?: string;
     dataLayer?: string;
   };
+  /**
+   * 虚拟化平台（2026-12-11）：vmware / zstack / cloud / unknown。
+   * 人工 platform_override 优先于采集值 virtual_platform，与 cipipe 同口径。
+   */
+  virtualPlatform?: string;
   /** 网络轴层级：交换机为 CDP 层级（0=核心/出口）；终端设备为其接入交换机层级+1 */
   netLayer?: number;
   /**
@@ -469,6 +474,14 @@ export async function buildRelationGraph(
         source: fieldStr(r.fields, 'source'),
         dataLayer: fieldStr(r.fields, 'data_layer'),
       };
+    }
+    if (r.class === 'Hypervisor' || r.class === 'VirtualMachine' || r.class === 'Server') {
+      // 虚拟化平台：人工覆盖优先，其次采集值。Server 也要带 —— 超融合里
+      // 物理机本身就是虚拟化宿主，runs_on 两端都要能标平台。
+      const vp = fieldStr(r.fields, 'virtual_platform');
+      const ov = fieldStr(r.fields, 'platform_override');
+      const platform = ov || vp;
+      if (platform) node.virtualPlatform = platform;
     }
     nodes.set(key, node);
   }

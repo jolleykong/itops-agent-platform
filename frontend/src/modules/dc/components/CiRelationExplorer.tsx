@@ -34,6 +34,8 @@ export interface RelNode {
   name: string;
   ip?: string;
   status?: string;
+  /** 虚拟机电源态（后端 RelNode.powerState）：running / stopped / suspended / unknown */
+  powerState?: string;
   dup: boolean;
   children: number;
   parents: number;
@@ -66,6 +68,8 @@ export interface RelNode {
     source?: string;
     dataLayer?: string;
   };
+  /** 虚拟化平台（2026-12-11）：vmware / zstack / cloud / unknown，人工覆盖优先 */
+  virtualPlatform?: string;
 }
 
 export interface RelEdge {

@@ -145,9 +145,10 @@ const EXTRA_FIELDS: Record<string, string[]> = {
   // osfamily_name / osversion_name：OS 作为设备属性（2026-11-29 方案 A）。
   // 由 cipipe 治理后写 iTop 的 osfamily_id / osversion_id，这里读友好名用于徽章显示。
   Server: ['managementip', 'brand_name', 'model_name', 'serialnumber',
-           'osfamily_name', 'osversion_name'],
-  Hypervisor: ['managementip'],
-  VirtualMachine: ['managementip', 'osfamily_name', 'osversion_name', 'power_state'],
+           'osfamily_name', 'osversion_name', 'virtual_platform', 'platform_override'],
+  Hypervisor: ['managementip', 'virtual_platform', 'platform_override'],
+  VirtualMachine: ['managementip', 'osfamily_name', 'osversion_name', 'power_state',
+                   'virtual_platform', 'platform_override'],
   DBServer: ['db_topology', 'db_listener_ip'],
   // 数据库集群（cipipe 派生：同监听地址跨多宿主）：地址与形态是它的核心属性，
   // 看板节点上要能直接看到 SCAN IP 与 RAC/共享监听 的区分。

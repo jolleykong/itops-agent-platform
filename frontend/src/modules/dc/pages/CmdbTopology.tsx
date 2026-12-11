@@ -72,7 +72,15 @@ const TOPO_META: Record<string, { label: string; color: string; bg: string }> = 
   unknown: { label: '待确认', color: '#B42318', bg: '#FEE4E2' },
 };
 
-type Tab = 'topology' | 'db' | 'overview';
+/** 虚拟化平台（与 cipipe platform_stats 同口径）→ 文案 */
+const PLATFORM_META: Record<string, { label: string; hint?: string }> = {
+  vmware: { label: 'VMware' },
+  zstack: { label: 'ZStack', hint: '宿主即物理机' },
+  cloud: { label: '云平台' },
+  unknown: { label: '未标注' },
+};
+
+type Tab = 'topology' | 'db' | 'virtual' | 'overview';
 
 export default function CmdbTopology({ embedded = false }: { embedded?: boolean }) {
   const [graph, setGraph] = useState<RelGraph | null>(null);
@@ -251,6 +259,90 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
     };
   }, [graph]);
 
+  /**
+   * 虚拟化视图（2026-12-11）。
+   *
+   * 与数据库层同构：不新拉数据，从同一份 graph 派生「平台 → 宿主 → 物理机」。
+   * VM 不占 U，位置链上不可见，所以从平台/宿主进入，不依赖机柜。
+   * 平台字段由后端注入（virtualPlatform，人工覆盖优先）。
+   */
+  const virtualView = useMemo(() => {
+    if (!graph) return null;
+    const byKey = new Map(graph.nodes.map(n => [n.key, n]));
+    const hvs = graph.nodes.filter(n => n.class === 'Hypervisor');
+    const vms = graph.nodes.filter(n => n.class === 'VirtualMachine');
+
+    // 宿主轴：VM → Hypervisor（虚拟化宿主）；Hypervisor → Server（物理服务器）
+    const vmHostOf = new Map<string, string>();
+    const hvPhysOf = new Map<string, string>();
+    for (const e of graph.edges) {
+      if (e.axis !== 'host') continue;
+      if (e.relation === '虚拟化宿主' && e.from.startsWith('VirtualMachine:')) {
+        vmHostOf.set(e.from, e.to);
+      } else if (e.relation === '物理服务器' && e.from.startsWith('Hypervisor:')) {
+        hvPhysOf.set(e.from, e.to);
+      }
+    }
+    // 物理机是否已落机柜：rack 轴 from=设备
+    const located = new Set<string>();
+    for (const e of graph.edges) {
+      if (e.axis === 'rack' && byKey.has(e.from)) located.add(e.from);
+    }
+
+    const platOf = (n: RelNode) => n.virtualPlatform || 'unknown';
+    const buckets = new Map<string, { hypervisors: RelNode[]; vms: RelNode[] }>();
+    const bucket = (p: string) => {
+      const b = buckets.get(p) ?? { hypervisors: [], vms: [] };
+      buckets.set(p, b);
+      return b;
+    };
+    for (const h of hvs) bucket(platOf(h)).hypervisors.push(h);
+    for (const v of vms) bucket(platOf(v)).vms.push(v);
+
+    const platforms = [...buckets.entries()]
+      .map(([platform, b]) => {
+        const running = b.vms.filter(v => v.powerState === 'running').length;
+        const stopped = b.vms.filter(v => v.powerState === 'stopped').length;
+        const unknownPower = b.vms.length - running - stopped;
+        const hosts = b.hypervisors
+          .map(h => {
+            const pk = hvPhysOf.get(h.key);
+            return {
+              key: h.key,
+              name: h.name,
+              physicalKey: pk,
+              physicalName: pk ? (byKey.get(pk)?.name ?? pk) : undefined,
+              located: pk ? located.has(pk) : false,
+              vms: vms.filter(v => vmHostOf.get(v.key) === h.key).map(v => v.key),
+            };
+          })
+          .sort((a, c) => c.vms.length - a.vms.length || a.name.localeCompare(c.name));
+        return {
+          platform,
+          label: PLATFORM_META[platform]?.label ?? platform,
+          hint: PLATFORM_META[platform]?.hint,
+          hypervisors: b.hypervisors.length,
+          vms: b.vms.length,
+          running, stopped, unknownPower,
+          hosts,
+          noPhysical: hosts.filter(h => !h.physicalKey).length,
+        };
+      })
+      .sort((a, b) => b.vms - a.vms || b.hypervisors - a.hypervisors
+        || a.label.localeCompare(b.label));
+
+    return {
+      platforms,
+      platformCount: platforms.length,
+      hypervisorTotal: hvs.length,
+      vmTotal: vms.length,
+      hosts: hvs.length,
+      hostsNoPhysical: hvs.filter(h => !hvPhysOf.has(h.key)).length,
+      vmsWithoutHost: vms.filter(v => !vmHostOf.has(v.key)).length,
+      noPlatform: [...hvs, ...vms].filter(n => !n.virtualPlatform).length,
+    };
+  }, [graph]);
+
   if (loading) {
     return (
       <div className={embedded ? '' : 'p-6 max-w-4xl mx-auto'}>
@@ -302,6 +394,18 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
             {dbView && (
               <span className="ml-1 text-[11px] opacity-70">
                 {dbView.clusters.length}/{dbView.instTotal}
+              </span>
+            )}
+          </button>
+          <button
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'virtual' ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'}`}
+            onClick={() => setTab('virtual')}
+            title="虚拟机不占 U，位置链上不可见；本视图从平台/宿主进入，不依赖机柜"
+          >
+            虚拟化层
+            {virtualView && (
+              <span className="ml-1 text-[11px] opacity-70">
+                {virtualView.platformCount}/{virtualView.vmTotal}
               </span>
             )}
           </button>
@@ -570,6 +674,175 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
             数据库是<b>服务链</b>：集群（共享监听入口）→ 实例 → 宿主。它不占机柜容量，
             也不该靠位置链来找。位置链（机房 → 机柜 → 设备）只表达物理归属，
             两者在宿主处交汇。
+          </div>
+        </>
+      )}
+
+      {tab === 'virtual' && virtualView && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-3">
+            {[
+              { l: '虚拟化平台', v: virtualView.platformCount, sub: 'VMware / ZStack / 云 / 未标注', warn: false },
+              { l: '虚拟化宿主', v: virtualView.hypervisorTotal, sub: 'ESXi / KVM 等', warn: false },
+              { l: '虚拟机', v: virtualView.vmTotal, sub: '不占 U，位置链不可见', warn: false },
+              { l: '宿主无物理机', v: virtualView.hostsNoPhysical, sub: 'runs_on 缺失', warn: virtualView.hostsNoPhysical > 0 },
+              { l: '待标注平台', v: virtualView.noPlatform, sub: '需在 cipipe 治理归属', warn: virtualView.noPlatform > 0 },
+            ].map(c => (
+              <div key={c.l} className="rounded-lg bg-surface border border-border p-3">
+                <div className="text-[11.5px] text-text-secondary">{c.l}</div>
+                <div className={`text-2xl font-semibold mt-1 ${c.warn ? 'text-red-500' : 'text-text-primary'}`}>
+                  {c.v}
+                </div>
+                <div className="text-[11px] text-text-secondary mt-1">{c.sub}</div>
+              </div>
+            ))}
+          </div>
+
+          {(virtualView.hostsNoPhysical > 0 || virtualView.vmsWithoutHost > 0 || virtualView.noPlatform > 0) && (
+            <div className="mb-3 rounded-lg border border-amber-300/60 bg-amber-50 dark:bg-amber-500/5 px-3 py-2 text-[11.5px] text-amber-700 dark:text-amber-500 leading-relaxed">
+              <b>{virtualView.hostsNoPhysical}</b> 台宿主无物理机归属 /{' '}
+              <b>{virtualView.vmsWithoutHost}</b> 台 VM 无宿主 /{' '}
+              <b>{virtualView.noPlatform}</b> 个对象未标注平台。
+              所以从「机房 → 机柜 → 设备」一路展开看不到这些 VM —— 断的是位置链。
+              本视图直接从平台与宿主进入。
+            </div>
+          )}
+
+          <div className="rounded-lg border border-border bg-surface mb-4 overflow-hidden">
+            <div className="px-3 py-2 border-b border-border flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-[13px] font-semibold text-text-primary">
+                虚拟化平台（{virtualView.platforms.length}）
+              </h3>
+              <span className="text-[11px] text-text-secondary">
+                VM 默认聚合为「VM × N」；点宿主回主拓扑展开
+              </span>
+            </div>
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-text-secondary border-b border-border">
+                  <th className="text-left font-normal px-3 py-1.5">平台</th>
+                  <th className="text-right font-normal px-3 py-1.5">宿主</th>
+                  <th className="text-right font-normal px-3 py-1.5">VM</th>
+                  <th className="text-left font-normal px-3 py-1.5">电源（运行/关机）</th>
+                  <th className="text-right font-normal px-3 py-1.5">无物理机</th>
+                  <th className="text-right font-normal px-3 py-1.5">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {virtualView.platforms.map(p => (
+                  <tr key={p.platform} className="border-b border-border/50 hover:bg-blue-500/5">
+                    <td className="px-3 py-1.5">
+                      <span className="text-text-primary">{p.label}</span>
+                      {p.hint && <span className="ml-1.5 text-[11px] text-text-secondary">（{p.hint}）</span>}
+                    </td>
+                    <td className="px-3 py-1.5 text-right text-text-primary">{p.hypervisors}</td>
+                    <td className="px-3 py-1.5 text-right text-text-primary">{p.vms}</td>
+                    <td className="px-3 py-1.5 text-[11.5px] text-text-secondary">
+                      {p.running} / {p.stopped}
+                      {p.unknownPower > 0 && ` · 未知 ${p.unknownPower}`}
+                    </td>
+                    <td className={`px-3 py-1.5 text-right ${p.noPhysical > 0 ? 'text-amber-600' : 'text-text-secondary'}`}>
+                      {p.noPhysical}
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      <button
+                        className="px-2 py-0.5 rounded border border-border text-[11.5px] text-text-secondary hover:border-blue-500 hover:text-blue-600 disabled:opacity-40"
+                        disabled={p.hosts.length === 0}
+                        onClick={() => { setCenterKey(p.hosts[0].key); setTab('topology'); }}
+                      >
+                        展开
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {virtualView.platforms.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-4 text-center text-text-secondary text-[12px]">
+                      暂无虚拟化对象
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="rounded-lg border border-border bg-surface overflow-hidden">
+            <div className="px-3 py-2 border-b border-border flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-[13px] font-semibold text-text-primary">
+                宿主明细（{virtualView.hosts}）
+              </h3>
+              <span className="text-[11px] text-text-secondary">
+                宿主 → 物理机 → 机柜；点名称在拓扑里展开
+              </span>
+            </div>
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-text-secondary border-b border-border">
+                  <th className="text-left font-normal px-3 py-1.5 w-[30%]">宿主</th>
+                  <th className="text-left font-normal px-3 py-1.5 w-[24%]">物理机</th>
+                  <th className="text-left font-normal px-3 py-1.5 w-[16%]">机柜归属</th>
+                  <th className="text-left font-normal px-3 py-1.5">VM</th>
+                </tr>
+              </thead>
+              <tbody>
+                {virtualView.platforms.flatMap(p => p.hosts.map(h => ({ ...h, label: p.label }))).map(h => (
+                  <tr key={h.key} className="border-b border-border/50 align-top">
+                    <td className="px-3 py-1.5">
+                      <button
+                        className="text-blue-600 hover:underline text-left"
+                        onClick={() => { setCenterKey(h.key); setTab('topology'); }}
+                      >
+                        {h.name}
+                      </button>
+                      <span className="ml-1.5 text-[10.5px] text-text-secondary">{h.label}</span>
+                    </td>
+                    <td className="px-3 py-1.5">
+                      {h.physicalKey ? (
+                        <button
+                          className="text-blue-600 hover:underline text-left"
+                          onClick={() => { setCenterKey(h.physicalKey!); setTab('topology'); }}
+                        >
+                          {h.physicalName}
+                        </button>
+                      ) : (
+                        <span className="text-amber-600">未关联物理机</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5 text-[11.5px]">
+                      {h.located
+                        ? <span className="text-text-secondary">已落机柜</span>
+                        : <span className="text-amber-600">未登记</span>}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      {h.vms.length > 0 ? (
+                        <button
+                          className="px-1.5 py-0.5 rounded border border-border hover:border-blue-500 text-[11.5px] text-text-primary"
+                          onClick={() => { setCenterKey(h.vms[0]); setTab('topology'); }}
+                          title="点开后在主拓扑查看全部 VM"
+                        >
+                          VM × {h.vms.length}
+                        </button>
+                      ) : (
+                        <span className="text-text-secondary">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {virtualView.hosts === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-4 text-center text-text-secondary text-[12px]">
+                      暂无虚拟化宿主
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-3 rounded-lg border border-dashed border-blue-500/30 bg-blue-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
+            超融合不是三层：KVM 直接装裸机，<b>虚拟化宿主就是物理机本身</b>，
+            Server 与 Hypervisor 两个视角以 runs_on 关联、不合并。VM 不占 U；
+            位置链与虚拟化在宿主处交汇。平台归属由 cipipe 治理（人工覆盖优先）。
           </div>
         </>
       )}
