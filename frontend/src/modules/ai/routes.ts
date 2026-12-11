@@ -10,6 +10,7 @@ const RootCauseAnalysis = lazy(() => import('./pages/RootCauseAnalysis'));
 const RCADetail = lazy(() => import('./pages/RCADetail'));
 const AIInsights = lazy(() => import('./pages/AIInsights'));
 const AiRemediations = lazy(() => import('./pages/AiRemediations'));
+const AiWorkbench = lazy(() => import('./pages/AiWorkbench'));
 
 export const aiRoutes = [
   { path: 'agents', element: Agents },
@@ -23,4 +24,5 @@ export const aiRoutes = [
   { path: 'ai-insights', element: AIInsights },
   // AI 模型管理已合并到 系统设置 -> AI 模型（/settings 页面的 models tab）
   { path: 'ai-remediations', element: AiRemediations },
+  { path: 'ai-workbench', element: AiWorkbench },
 ];

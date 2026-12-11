@@ -51,6 +51,7 @@
     "alertMappings": "告警映射",
     "alertNoise": "告警降噪",
     "alertCorrelation": "告警关联",
+    "aiWorkbench": "AI 工作台",
     "rootCauseAnalysis": "根因分析",
     "aiRootCause": "AI根因分析",
     "aiInsights": "AI智能分析",

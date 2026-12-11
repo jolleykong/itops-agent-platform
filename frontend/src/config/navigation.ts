@@ -208,6 +208,7 @@ export const navigationGroups: NavGroup[] = [
         href: "/alert-correlation-groups",
         icon: Layers,
       },
+      { name: "nav.aiWorkbench", href: "/ai-workbench", icon: Bot },
       {
         name: "nav.rootCauseAnalysis",
         href: "/root-cause-analysis",

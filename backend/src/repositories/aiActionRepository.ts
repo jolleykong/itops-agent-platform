@@ -59,11 +59,29 @@ export function record(input: AiActionInput): void {
   }
 }
 
-export function list(limit = 100): AiActionRecord[] {
+/**
+ * 列出最近的行为记录；q 非空时按能力名/用户/参数摘要/任务号做关键字匹配。
+ * 关键字过滤放在 SQL 里，避免前端先取全量再筛。
+ */
+export function list(limit = 100, q?: string): AiActionRecord[] {
   try {
+    const safeLimit = Math.max(1, Math.min(500, limit));
+    const keyword = q?.trim();
+    if (!keyword) {
+      return db.prepare(
+        'SELECT * FROM ai_actions ORDER BY created_at DESC LIMIT ?',
+      ).all(safeLimit) as AiActionRecord[];
+    }
+    const like = `%${keyword}%`;
     return db.prepare(
-      'SELECT * FROM ai_actions ORDER BY created_at DESC LIMIT ?',
-    ).all(Math.max(1, Math.min(500, limit))) as AiActionRecord[];
+      `SELECT * FROM ai_actions
+       WHERE capability LIKE ?
+          OR user_id LIKE ?
+          OR params_summary LIKE ?
+          OR task_id LIKE ?
+          OR error_message LIKE ?
+       ORDER BY created_at DESC LIMIT ?`,
+    ).all(like, like, like, like, like, safeLimit) as AiActionRecord[];
   } catch {
     return [];
   }
