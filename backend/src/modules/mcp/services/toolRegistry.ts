@@ -27,6 +27,7 @@ import {
 } from './types';
 import { securityGate } from './securityGate';
 import { logger } from '../../../utils/logger';
+import { recordAiAction } from '../../../repositories';
 
 // ============================================================
 // 速率限制
@@ -277,6 +278,13 @@ export class ToolRegistry {
     // 安全门检查（6 层防护：只读/审批/注入/隔离）
     const securityCheck = securityGate.check(tool, args, context);
     if (!securityCheck.passed) {
+      recordAiAction({
+        userId: context?.userId,
+        capability: tool.name,
+        params: args,
+        status: 'error',
+        error: securityCheck.reason,
+      });
       return {
         tool: this.toToolDefinition(tool),
         content: [
@@ -308,6 +316,13 @@ export class ToolRegistry {
 
       const latency = Date.now() - startTime;
       logger.debug(`MCP tool "${name}" executed in ${latency}ms`);
+      recordAiAction({
+        userId: context?.userId,
+        capability: tool.name,
+        params: args,
+        status: 'success',
+        durationMs: latency,
+      });
 
       return {
         ...result,
@@ -316,6 +331,14 @@ export class ToolRegistry {
     } catch (err) {
       const latency = Date.now() - startTime;
       logger.error(`MCP tool "${name}" failed after ${latency}ms`, err as Error);
+      recordAiAction({
+        userId: context?.userId,
+        capability: tool.name,
+        params: args,
+        status: 'error',
+        error: (err as Error).message,
+        durationMs: latency,
+      });
 
       return {
         tool: this.toToolDefinition(tool),

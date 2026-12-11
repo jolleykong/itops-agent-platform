@@ -2,6 +2,7 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { auditLogCrudService } from '../services/auditLogCrudService';
+import { listAiActions } from '../../../repositories';
 
 const router = Router();
 
@@ -10,6 +11,16 @@ router.get('/', (req: Request, res: Response) => {
   try {
     const data = auditLogCrudService.listLogs(req.query as Record<string, string | undefined>);
     res.json({ success: true, data });
+  } catch (error) {
+    res.status(500).json({ success: false, error: (error as Error).message });
+  }
+});
+
+// AI 行为记录（AI 工作台读模型，2026-12-11）
+router.get('/ai-actions', (req: Request, res: Response) => {
+  try {
+    const limit = Number(req.query.limit || 100);
+    res.json({ success: true, data: listAiActions(limit) });
   } catch (error) {
     res.status(500).json({ success: false, error: (error as Error).message });
   }
