@@ -16,8 +16,10 @@ const v075CorrelationStatus: Migration = {
 
   up: async (db: any) => {
     logger.info('🔄 alert_correlation_groups status: +confirmed ...');
-    try { db.exec('ALTER TABLE alert_correlation_groups DROP CONSTRAINT status'); } catch { /* ignore */ }
-    try { db.exec('ALTER TABLE alert_correlation_groups DROP CHECK status'); } catch { /* ignore */ }
+    // MariaDB：MODIFY 会丢掉原列上的 CHECK，再显式加回带 confirmed 的约束。
+    try {
+      db.exec("ALTER TABLE alert_correlation_groups MODIFY status LONGTEXT NOT NULL DEFAULT 'open'");
+    } catch { /* SQLite / 已处理 */ }
     try {
       db.exec("ALTER TABLE alert_correlation_groups ADD CONSTRAINT status CHECK (status IN ('open','confirmed','resolved','closed'))");
     } catch { /* SQLite / 已存在 */ }
