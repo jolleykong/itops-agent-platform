@@ -7,11 +7,15 @@
  *   GET /api/v1/cipipe/cis?class=&q=&org=&lifecycle=&limit=&offset=
  *   GET /api/v1/cipipe/cis/:id
  *   GET /api/v1/cipipe/cis/:id/impact?depth=&direction=
+ *   GET /api/v1/cipipe/lifecycle?org=&lifecycle=&q=&limit=&offset=
  *   GET /api/v1/cipipe/status
  */
 import { Router } from 'express';
+import type { Request, Response } from 'express';
 import { cipipeGet } from './services/cipipeClient';
+import { listLifecycle } from './services/cipipeLifecycleService';
 import { logger } from '../../utils/logger';
+import { getErrorMessage } from '../../utils/errorHelpers';
 
 const router = Router();
 
@@ -43,6 +47,26 @@ router.get('/cis', async (req, res) => {
   });
   if (!r.ok) logger.warn(`[cipipe] list: ${r.error}`);
   res.status(r.ok ? 200 : 502).json({ success: r.ok, data: r.data, message: r.error });
+});
+
+router.get('/lifecycle', async (req: Request, res: Response) => {
+  try {
+    const limitRaw = Number(req.query.limit);
+    const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(200, limitRaw)) : 50;
+    const offsetRaw = Number(req.query.offset);
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+    const data = await listLifecycle({
+      org: typeof req.query.org === 'string' ? req.query.org : undefined,
+      lifecycle: typeof req.query.lifecycle === 'string' ? req.query.lifecycle : undefined,
+      q: typeof req.query.q === 'string' ? req.query.q : undefined,
+      limit,
+      offset,
+    });
+    res.json({ success: true, data });
+  } catch (error: unknown) {
+    logger.error('[cipipe] lifecycle list failed:', error);
+    res.status(500).json({ success: false, error: getErrorMessage(error) });
+  }
 });
 
 router.get('/cis/:id', async (req, res) => {

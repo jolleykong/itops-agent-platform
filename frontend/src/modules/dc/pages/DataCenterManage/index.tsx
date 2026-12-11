@@ -109,7 +109,7 @@ export default function DataCenterManage({ initialTab = 'overview' }: { initialT
     {
       key: 'lifecycle',
       label: <span><Clock size={14} className="inline mr-1" />生命周期</span>,
-      children: <LifecycleTab dc={dc} />,
+      children: <LifecycleTab />,
     },
     {
       key: 'pdus',

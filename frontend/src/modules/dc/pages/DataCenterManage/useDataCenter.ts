@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Form, message } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../../../../lib/api';
-import type { Room, Rack, Slot, PDU, LifecycleRecord, OverviewData, Manufacturer, DeviceTypeInfo, PowerPanel, PowerFeed, Cable, DeviceSummary, DeviceGroup } from './types';
+import type { Room, Rack, Slot, PDU, LifecycleRecord, OverviewData, DeviceSummary, DeviceGroup } from './types';
 
 interface ExportData {
   summary?: { rooms?: number; racks?: number; devices?: number };
@@ -38,7 +38,9 @@ export default function useDataCenter(initialTab = 'overview') {
   // ===== 设备（插槽分配） =====
   const [availDevices, setAvailDevices] = useState<DeviceSummary[]>([]);
 
-  // ===== 生命周期 =====
+  // ===== 生命周期（旧表 dc.lifecycles，保留但不被生命周期页读取） =====
+  // 2026-12-11：/data-room?tab=lifecycle 已改为只读 cipipe 的 lifecycle_state；
+  // 旧表仍保留历史上下架流水，删除会破坏旧审计与回滚，页面层不再调用 loadLifecycles。
   const [lifecycles, setLifecycles] = useState<LifecycleRecord[]>([]);
   const [lifecycleFilter, setLifecycleFilter] = useState('');
   const [lifecyclesLoading, setLifecyclesLoading] = useState(false);
@@ -128,7 +130,7 @@ export default function useDataCenter(initialTab = 'overview') {
   // ===== Tab 切换 =====
   const onTabChange = (key: string) => {
     setActiveTab(key);
-    if (key === 'lifecycle') loadLifecycles();
+    // 生命周期页已改读 cipipe，不再读取本地 dc.lifecycles（2026-12-11）
     if (key === 'pdus') loadPdus();
     if (key === 'export') loadExport();
     if (key === 'devices') loadDeviceGroups();
