@@ -139,6 +139,7 @@ import v071CipipeDatasource from './v071_cipipe_datasource';
 import v072DcReportCache from './v072_dc_report_cache';
 import v073AlertCiScope from './v073_alert_ci_scope';
 import v074AiActions from './v074_ai_actions';
+import v075CorrelationStatus from './v075_correlation_status';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -421,6 +422,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v073AlertCiScope,
   // v074: AI 行为记录（ai_actions）
   v074AiActions,
+  // v075: 关联组状态 +confirmed
+  v075CorrelationStatus,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {
