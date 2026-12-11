@@ -6,6 +6,7 @@ import { getErrorMessage } from '../../../utils/errorHelpers';
 import { logger } from '../../../utils/logger';
 import { dashboardCrudService } from '../services/dashboardCrudService';
 import { buildHostCoverage } from '../services/hostCoverageService';
+import { getBilling } from '../services/billingService';
 import { userRepository } from '../../../repositories';
 
 const router = Router();
@@ -128,6 +129,34 @@ router.get('/host-coverage', async (req: Request, res: Response) => {
     res.json({ success: true, data });
   } catch (error: unknown) {
     logger.error('Failed to build host coverage:', error);
+    res.status(500).json({ success: false, message: getErrorMessage(error) });
+  }
+});
+
+// ── 管理驾驶舱 · 云账单（只读，2026-12-11） ──
+router.get('/billing', async (req: Request, res: Response) => {
+  try {
+    const force = req.query.refresh === '1' || req.query.refresh === 'true';
+    let org = typeof req.query.org === 'string' ? req.query.org.trim() : '';
+    if (!org || org.toUpperCase() === 'ALL') org = '';
+    const from = typeof req.query.from === 'string' ? req.query.from.slice(0, 20) : undefined;
+    const to = typeof req.query.to === 'string' ? req.query.to.slice(0, 20) : undefined;
+    const uid = (req as Request & { user?: { id: string } }).user?.id;
+    if (uid) {
+      const scope = userRepository.getScope(uid);
+      if (!scope.isPlatformAdmin && scope.orgIds.length > 0) {
+        if (org && !scope.orgIds.includes(org)) {
+          return res.status(403).json({ success: false, message: '无权访问该组织' });
+        }
+        if (!org && scope.orgIds.length === 1) {
+          org = scope.orgIds[0];
+        }
+      }
+    }
+    const data = await getBilling({ org: org || undefined, from, to, force });
+    res.json({ success: true, data });
+  } catch (error: unknown) {
+    logger.error('Failed to build billing summary:', error);
     res.status(500).json({ success: false, message: getErrorMessage(error) });
   }
 });

@@ -10,8 +10,9 @@ import { Button, Card, Col, Empty, List, Progress, Row, Statistic, Tag } from 'a
 import { Activity, Bell, Bot, Play, RefreshCw, Server } from 'lucide-react';
 import api from '../../../lib/api';
 import { useBigScreenData } from './big-screen/useBigScreenData';
+import BillingCard from './big-screen/BillingCard';
 
-const pct = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}%`);
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`);
 
 interface GraphNodeLite { id?: number; key: string; class: string; name: string }
 interface GraphEdgeLite { from: string; to: string; axis: string; relation: string }
@@ -180,10 +181,7 @@ export default function BigScreenDashboard() {
         <Row gutter={[12, 12]}>
           <Col xs={24} md={12}>
             <Card size="small" title="成本分布">
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该租户未接入账单" />
-              <p className="text-xs text-text-secondary mt-2">
-                钱花在哪儿需要 cipipe 采集云账单（REQ-CIP-B1~B5）。未接入时不显示 0 或空图。
-              </p>
+              <BillingCard />
             </Card>
           </Col>
           <Col xs={24} md={12}>

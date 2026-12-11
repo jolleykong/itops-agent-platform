@@ -87,3 +87,44 @@ export async function getCipipeAudit(
 ): Promise<CipipeResult<{ ok: boolean; items?: unknown[] }>> {
   return cipipeGet('/audit', { ci_id: ciId, limit });
 }
+
+// ── 云账单只读封装（2026-12-11） ──
+
+export interface CipipeBillingSummary {
+  ok: boolean;
+  from?: string;
+  to?: string;
+  org?: string;
+  rows?: number;
+  amount?: string;
+  currency?: string;
+  by_org?: Array<Record<string, unknown>>;
+  by_product?: Array<Record<string, unknown>>;
+  by_date?: Array<Record<string, unknown>>;
+}
+
+export interface CipipeBillingGap {
+  source_id?: string;
+  resource_id?: string;
+  org_id?: string;
+  product_code?: string;
+  product_name?: string;
+  amount?: string;
+  rows?: number;
+  period_from?: string;
+  period_to?: string;
+}
+
+export async function billingSummary(params: {
+  org?: string;
+  from?: string;
+  to?: string;
+}): Promise<CipipeResult<CipipeBillingSummary>> {
+  return cipipeGet('/billing/summary', params);
+}
+
+export async function billingGaps(
+  limit = 1000,
+): Promise<CipipeResult<{ ok: boolean; count?: number; items?: CipipeBillingGap[] }>> {
+  return cipipeGet('/billing/gaps', { limit });
+}
