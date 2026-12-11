@@ -7,6 +7,9 @@ export interface Alert {
   status: string;
   metadata: Record<string, unknown>;
   related_task_id?: string | null;
+  /** 告警贴 CI（2026-12-11）：cipipe CI / 组织 */
+  ci_id?: string | null;
+  org_id?: string | null;
   created_at: string;
 }
 

@@ -82,6 +82,12 @@ export default function AlertList({
               <p className="text-sm text-text-secondary mb-2">{sanitizeText(alert.content)}</p>
               <div className="flex items-center gap-4 text-xs text-text-secondary">
                 <span>来源: {sanitizeText(alert.source)}</span>
+                {(alert.ci_id || alert.org_id) && (
+                  <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                    关联 CI {alert.ci_id ? `#${alert.ci_id}` : '—'}
+                    {alert.org_id ? ` · 组织 ${alert.org_id}` : ''}
+                  </span>
+                )}
                 <span>
                   {safeFormatDistance(alert.created_at)}
                 </span>
