@@ -5,9 +5,27 @@
  * 当前只读；写操作保留在 cipipe 控制台。
  */
 import axios from 'axios';
+import { logger } from '../../../utils/logger';
 
 const BASE = (process.env.CIPIPE_API_BASE || 'http://cipipe-api:8080').replace(/\/$/, '');
 const TIMEOUT = Number(process.env.CIPIPE_API_TIMEOUT_MS || 30000);
+
+// ── 账单端点鉴权（只用于 /billing*，不影响 CMDB/资产请求） ──
+// 优先级：CIPIPE_TOKEN（Bearer）> CIPIPE_PASS / CIPIPE_ADMIN_PASS（X-Cipipe-Pass）> none。
+// 日志只打印方式，绝不打印值。
+type CipipeAuthMode = 'token' | 'pass' | 'none';
+
+const CIPIPE_TOKEN = (process.env.CIPIPE_TOKEN || '').trim();
+const CIPIPE_PASS = (process.env.CIPIPE_PASS || process.env.CIPIPE_ADMIN_PASS || '').trim();
+const CIPIPE_AUTH_MODE: CipipeAuthMode = CIPIPE_TOKEN ? 'token' : CIPIPE_PASS ? 'pass' : 'none';
+
+logger.info(`cipipe 鉴权方式：${CIPIPE_AUTH_MODE}`);
+
+function billingAuthHeaders(): Record<string, string> {
+  if (CIPIPE_AUTH_MODE === 'token') return { Authorization: `Bearer ${CIPIPE_TOKEN}` };
+  if (CIPIPE_AUTH_MODE === 'pass') return { 'X-Cipipe-Pass': CIPIPE_PASS };
+  return {};
+}
 
 export interface CipipeResult<T = unknown> {
   ok: boolean;
@@ -41,26 +59,30 @@ export async function resolveCipipeSourceObject(
 export async function cipipeGet<T = unknown>(
   path: string,
   params?: Record<string, unknown>,
+  options?: { billingAuth?: boolean },
 ): Promise<CipipeResult<T>> {
-  return cipipeRequest<T>(`/cmdb${path}`, params);
+  return cipipeRequest<T>(`/cmdb${path}`, params, options?.billingAuth === true);
 }
 
 /** cipipe 根路径 /api/v1/*（账单新契约用），不拼 /cmdb 前缀 */
 export async function cipipeRootGet<T = unknown>(
   path: string,
   params?: Record<string, unknown>,
+  options?: { billingAuth?: boolean },
 ): Promise<CipipeResult<T>> {
-  return cipipeRequest<T>(path, params);
+  return cipipeRequest<T>(path, params, options?.billingAuth === true);
 }
 
 async function cipipeRequest<T>(
   path: string,
   params?: Record<string, unknown>,
+  billingAuth = false,
 ): Promise<CipipeResult<T>> {
   try {
     const res = await axios.get<T>(`${BASE}/api/v1${path}`, {
       params,
       timeout: TIMEOUT,
+      ...(billingAuth ? { headers: billingAuthHeaders() } : {}),
     });
     return { ok: true, data: res.data, status: res.status };
   } catch (e) {
@@ -187,7 +209,7 @@ export async function billingSummary(params: {
     org: params.org,
     date_from: params.from,
     date_to: params.to,
-  });
+  }, { billingAuth: true });
   if (v2.ok && (v2.data as { ok?: boolean } | undefined)?.ok !== false) {
     return { ...v2, endpoint: 'v2' };
   }
@@ -198,7 +220,7 @@ export async function billingSummary(params: {
     org: params.org,
     from: params.from,
     to: params.to,
-  });
+  }, { billingAuth: true });
   return {
     ...legacy,
     endpoint: 'legacy',
@@ -215,7 +237,7 @@ export async function billingCoverage(params: {
     org: params.org,
     date_from: params.from,
     date_to: params.to,
-  });
+  }, { billingAuth: true });
   return { ...v2, endpoint: 'v2' };
 }
 
@@ -237,6 +259,7 @@ export async function billingGaps(params: {
       date_from: params.from,
       date_to: params.to,
     },
+    { billingAuth: true },
   );
   if (v2.ok && (v2.data as { ok?: boolean } | undefined)?.ok !== false) {
     return { ...v2, endpoint: 'v2' };
@@ -251,6 +274,7 @@ export async function billingGaps(params: {
       group: params.group || 'resource',
       coverage: params.coverage || 'asset_uncollected',
     },
+    { billingAuth: true },
   );
   return {
     ...legacy,
@@ -283,6 +307,7 @@ export async function billingFacts(params: {
       limit: params.limit ?? 200,
       offset: params.offset ?? 0,
     },
+    { billingAuth: true },
   );
   if (v2.ok && (v2.data as { ok?: boolean } | undefined)?.ok !== false) {
     return { ...v2, endpoint: 'v2' };
@@ -299,6 +324,7 @@ export async function billingFacts(params: {
       limit: params.limit ?? 1000,
       offset: params.offset ?? 0,
     },
+    { billingAuth: true },
   );
   return {
     ...legacy,
