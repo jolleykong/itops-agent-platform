@@ -91,6 +91,8 @@ export interface RelNode {
   /** 品牌 / 型号（Server / NetworkDevice / StorageSystem），供按厂商筛选 */
   brand?: string;
   model?: string;
+  /** 是否被 Zabbix 采集（有 zbx_hostid）；健康格用它区分「无监控」 */
+  monitored?: boolean;
   /** 虚拟机电源态（iTop power_state）：running / stopped / suspended / unknown */
   powerState?: string;
   /**
@@ -450,6 +452,7 @@ export async function buildRelationGraph(
         node.osFamily = fam;
         node.osVersion = ver;
       }
+      node.monitored = Boolean(fieldStr(r.fields, 'zbx_hostid'));
     }
     if (r.class === 'VirtualMachine') {
       const pw = fieldStr(r.fields, 'power_state');
