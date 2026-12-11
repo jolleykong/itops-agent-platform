@@ -12,8 +12,12 @@ cipipe 0.9 的账单接口要求身份。aiops 按以下优先级读取部署环
 
 启动日志只打印 `cipipe 鉴权方式：token/pass/none`，不打印任何凭据值。
 
-**鉴权头只加在账单请求**（`billingSummary` / `billingCoverage` / `billingGaps` / `billingFacts`，
-包括新 `/api/v1/billing/*` 与旧 `/api/v1/cmdb/billing/*` 回退）；现有 CMDB/资产请求不带鉴权头，避免改变既有行为。
+**鉴权头由 client 统一加**：只要配置了 `CIPIPE_TOKEN` 或 `CIPIPE_PASS`，所有 cipipe 请求
+（CMDB 与 `/api/v1/billing/*`）都带同一份鉴权头；没配置则都不带。cipipe 对 CMDB 读接口上的
+多余鉴权头会忽略（实测带 `X-Cipipe-Pass` / `Authorization` 仍返回 200），不会改变资产查询行为。
+
+账单只走 `/api/v1/billing/{summary,facts,coverage,gaps}` 单路径；旧 `/api/v1/cmdb/billing/*`
+已 deprecated，aiops 不再调用。
 
 ## 账单 ALL 权限
 

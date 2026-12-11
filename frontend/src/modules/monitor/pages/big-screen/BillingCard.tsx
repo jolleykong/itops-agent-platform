@@ -32,7 +32,6 @@ interface BillingData {
   generatedAt: string;
   cached: boolean;
   scope: { mode: 'all' | 'org'; orgId?: string };
-  endpoint: 'v2' | 'legacy';
   from: string | null;
   to: string | null;
   org: string | null;
@@ -64,7 +63,7 @@ interface BillingData {
 interface BillingFactsData {
   available: boolean;
   reason: string | null;
-  endpoint: 'v2' | 'legacy';
+  warning: string | null;
   product_code: string;
   total: number;
   truncated: boolean;
@@ -281,7 +280,10 @@ export default function BillingCard() {
                           </div>
                         ))}
                         {facts.truncated && (
-                          <p className="text-[10px] text-text-tertiary">仅基于前 1000 条明细，可能不完整</p>
+                          <p className="text-[10px] text-yellow-500">仅聚合最多 2000 行明细，可能不完整</p>
+                        )}
+                        {facts.warning && (
+                          <p className="text-[10px] text-yellow-500">{facts.warning}</p>
                         )}
                       </div>
                     )}
