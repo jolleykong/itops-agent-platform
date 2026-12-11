@@ -128,6 +128,7 @@ export function verifyToken(token: string): AuthUser | null {
 export type { AuthUser };
 
 export function requireRole(...allowedRoles: string[]) {
+  const rank: Record<string, number> = { viewer: 1, operator: 2, admin: 3 };
   return (req: Request & { user?: AuthUser }, res: Response, next: NextFunction) => {
     if (!req.user) {
       return res.status(401).json({
@@ -136,7 +137,11 @@ export function requireRole(...allowedRoles: string[]) {
       });
     }
 
-    if (!allowedRoles.includes(req.user.role)) {
+    // 角色按层级包含：admin ⊇ operator ⊇ viewer。
+    // 之前是精确匹配，导致平台 admin 调 operator 路由被 403。
+    const userRank = rank[req.user.role] ?? 0;
+    const allowed = allowedRoles.some((r) => userRank >= (rank[r] ?? 99));
+    if (!allowed) {
       return res.status(403).json({
         success: false,
         message: '权限不足'
