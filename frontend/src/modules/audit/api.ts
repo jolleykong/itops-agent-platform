@@ -41,6 +41,19 @@ export interface AuditStats {
   [key: string]: unknown;
 }
 
+export interface AiAction {
+  id: string;
+  user_id?: string | null;
+  org_id?: string | null;
+  capability: string;
+  params_summary?: string | null;
+  status: 'success' | 'error';
+  error_message?: string | null;
+  duration_ms?: number | null;
+  task_id?: string | null;
+  created_at: string;
+}
+
 // ── API 对象 ──
 
 export const auditApi = {
@@ -54,6 +67,12 @@ export const auditApi = {
   async getAuditStats(): Promise<AuditStats> {
     const { data } = await api.get('/audit/stats/summary');
     return data;
+  },
+
+  /** AI 行为记录（ai_actions） */
+  async listAiActions(limit = 100): Promise<AiAction[]> {
+    const { data } = await api.get('/audit/ai-actions', { params: { limit } });
+    return Array.isArray(data) ? data : (data?.data ?? []);
   },
 };
 

@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, User, Database, FileText, Eye, Search } from 'lucide-react';
 import clsx from 'clsx';
-import { auditApi, type AuditLog, type AuditStats } from '../api';
+import { auditApi, type AiAction, type AuditLog, type AuditStats } from '../api';
 
 export default function AuditLogs() {
   const [page] = useState(1);
@@ -37,6 +37,12 @@ export default function AuditLogs() {
       actionStats?: unknown[];
       resourceStats?: unknown[];
     }>,
+  });
+
+  const { data: aiActions = [] } = useQuery<AiAction[]>({
+    queryKey: ['aiActions', 100],
+    queryFn: () => auditApi.listAiActions(100),
+    staleTime: 30_000,
   });
 
   const logs = logsData?.logs ?? [];
@@ -221,6 +227,50 @@ export default function AuditLogs() {
                     </td>
                   </tr>
                 ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* AI 行为记录（2026-12-11）：ai_actions 的只读视图 */}
+      <div className="bg-surface rounded-xl border border-border p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="text-lg font-semibold text-text-primary">AI 行为记录</h2>
+            <p className="text-xs text-text-secondary">MCP 工具调用留痕：能力、参数摘要、结果、耗时</p>
+          </div>
+          <span className="text-xs text-text-secondary">最近 {aiActions.length} 条</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-text-secondary border-b border-border">
+                <th className="text-left font-normal px-2 py-2">时间</th>
+                <th className="text-left font-normal px-2 py-2">用户</th>
+                <th className="text-left font-normal px-2 py-2">能力</th>
+                <th className="text-left font-normal px-2 py-2">参数摘要</th>
+                <th className="text-left font-normal px-2 py-2">状态</th>
+                <th className="text-right font-normal px-2 py-2">耗时</th>
+              </tr>
+            </thead>
+            <tbody>
+              {aiActions.map((a) => (
+                <tr key={a.id} className="border-b border-border/50">
+                  <td className="px-2 py-2 text-xs text-text-secondary whitespace-nowrap">{formatDate(a.created_at)}</td>
+                  <td className="px-2 py-2 text-xs text-text-secondary">{a.user_id || '—'}</td>
+                  <td className="px-2 py-2 text-text-primary">{a.capability}</td>
+                  <td className="px-2 py-2 text-xs text-text-secondary max-w-[360px] truncate" title={a.params_summary || ''}>{a.params_summary || '—'}</td>
+                  <td className="px-2 py-2">
+                    <span className={clsx('px-2 py-0.5 rounded text-xs', a.status === 'success' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500')}>
+                      {a.status}
+                    </span>
+                  </td>
+                  <td className="px-2 py-2 text-right text-xs text-text-secondary">{a.duration_ms != null ? `${a.duration_ms}ms` : '—'}</td>
+                </tr>
+              ))}
+              {aiActions.length === 0 && (
+                <tr><td colSpan={6} className="px-2 py-6 text-center text-text-secondary text-sm">暂无 AI 行为记录</td></tr>
               )}
             </tbody>
           </table>
