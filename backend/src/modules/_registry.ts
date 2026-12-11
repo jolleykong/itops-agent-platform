@@ -32,7 +32,7 @@ import linkageRoutes from './linkage/routes';
 import monitorRoutes from './monitor/routes';
 import networkRoutes, { networkDiscoveryRouter } from './network/routes';
 import serverRoutes from './servers/routes';
-import settingsRoutes from './settings/routes';
+import settingsRoutes, { dataSourceRouter } from './settings/routes';
 import scriptsRoutes from './scripts/routes';
 import toolLinksRoutes from './tool-links/routes';
 import workflowRoutes from './workflow/routes';
@@ -78,6 +78,7 @@ const modules: ModuleConfig[] = [
   { path: '/api/v1', router: notificationRoutes },
   { path: '/api/v1', router: serverRoutes },
   { path: '/api/v1', router: settingsRoutes },
+  { path: '/api/v1/data-sources', router: dataSourceRouter },
   { path: '/api/v1', router: toolLinksRoutes },
   { path: '/api/v1', router: workflowRoutes },
   { path: '/api/v1/mcp', router: mcpRoutes },
