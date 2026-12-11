@@ -58,11 +58,36 @@ export default function BigScreenDashboard() {
     const byKey = new Map(graph.nodes.map(n => [n.key, n]));
     const rackOf = new Map<string, string>();
     const roomOfRack = new Map<string, string>();
+    const vmToHv = new Map<string, string>();
+    const hvToServer = new Map<string, string>();
     for (const e of graph.edges || []) {
-      if (e.axis !== 'rack') continue;
-      if (e.relation === '所在机柜') rackOf.set(e.from, e.to);
-      else if (e.relation === '所在机房') roomOfRack.set(e.to, e.from);
+      if (e.axis === 'rack') {
+        if (e.relation === '所在机柜') rackOf.set(e.from, e.to);
+        else if (e.relation === '所在机房') roomOfRack.set(e.to, e.from);
+      } else if (e.axis === 'host') {
+        if (e.relation === '虚拟化宿主') vmToHv.set(e.from, e.to);
+        else if (e.relation === '物理服务器') hvToServer.set(e.from, e.to);
+      }
     }
+    // 虚拟机不占机柜：沿 宿主 → 物理机 找到它实际所在的机柜。
+    const rackKeyFor = (n: GraphNodeLite): string | undefined => {
+      const direct = rackOf.get(n.key);
+      if (direct) return direct;
+      if (n.class === 'VirtualMachine') {
+        const hv = vmToHv.get(n.key);
+        if (hv) {
+          const hvRack = rackOf.get(hv);
+          if (hvRack) return hvRack;
+          const srv = hvToServer.get(hv);
+          if (srv) return rackOf.get(srv);
+        }
+      }
+      if (n.class === 'Hypervisor') {
+        const srv = hvToServer.get(n.key);
+        if (srv) return rackOf.get(srv);
+      }
+      return undefined;
+    };
     const alertByCi = new Map<number, string>();
     for (const a of activeAlerts || []) {
       const id = a.ci_id ? Number(a.ci_id) : NaN;
@@ -75,7 +100,7 @@ export default function BigScreenDashboard() {
       (n.class === 'Server' || n.class === 'VirtualMachine')
       && n.name && !/Unassigned/i.test(n.name));
     const cellFor = (n: GraphNodeLite) => {
-      const rackKey = rackOf.get(n.key);
+      const rackKey = rackKeyFor(n);
       const roomKey = rackKey ? roomOfRack.get(rackKey) : undefined;
       return {
         key: n.key,
