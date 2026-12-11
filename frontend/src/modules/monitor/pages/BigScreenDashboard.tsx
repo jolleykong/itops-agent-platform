@@ -4,6 +4,7 @@
  * 去掉大屏粒子/深色视觉，改为与「资源工作台」一致的白底卡片布局；
  * 数据仍来自 useBigScreenData（/dashboard/full、/tasks 等）。
  */
+import { useState } from 'react';
 import { Button, Card, Col, Empty, List, Progress, Row, Statistic, Tag } from 'antd';
 import { Activity, Bell, Bot, Play, RefreshCw, Server } from 'lucide-react';
 import { useBigScreenData } from './big-screen/useBigScreenData';
@@ -11,6 +12,7 @@ import { useBigScreenData } from './big-screen/useBigScreenData';
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}%`);
 
 export default function BigScreenDashboard() {
+  const [tab, setTab] = useState<'ops' | 'exec'>('ops');
   const data = useBigScreenData();
   const s = data.stats;
   const alerts = data.alerts ?? [];
@@ -34,6 +36,75 @@ export default function BigScreenDashboard() {
         </div>
       </div>
 
+      <div className="flex items-center gap-2 border-b border-border pb-2">
+        {([
+          ['ops', '运维大屏'],
+          ['exec', '管理驾驶舱'],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${
+              tab === key ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'exec' && (
+        <Row gutter={[12, 12]}>
+          <Col xs={24} md={12}>
+            <Card size="small" title="成本分布">
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该租户未接入账单" />
+              <p className="text-xs text-text-secondary mt-2">
+                钱花在哪儿需要 cipipe 采集云账单（REQ-CIP-B1~B5）。未接入时不显示 0 或空图。
+              </p>
+            </Card>
+          </Col>
+          <Col xs={24} md={12}>
+            <Card size="small" title="资源效能">
+              <div className="space-y-3">
+                {[
+                  ['CPU', metrics?.cpu],
+                  ['内存', metrics?.memory],
+                  ['磁盘', metrics?.disk],
+                ].map(([label, value]) => (
+                  <div key={String(label)}>
+                    <div className="flex justify-between text-xs text-text-secondary mb-1">
+                      <span>{label}</span><span>{pct(value as number | null)}</span>
+                    </div>
+                    <Progress percent={Math.min(100, Number(value ?? 0))} showInfo={false} size="small" />
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-text-secondary mt-2">
+                成本维度未接入，暂只显示利用率；接入账单后再做「利用率 × 成本」象限。
+              </p>
+            </Card>
+          </Col>
+          <Col xs={24} md={12}>
+            <Card size="small" title="可用性">
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="事件模块未接入，暂无可用率" />
+              <p className="text-xs text-text-secondary mt-2">
+                可用率口径：1 − 不可用时长 ÷ 统计时长；接入事件与 Zabbix 可用性后按租户/服务计算。
+              </p>
+            </Card>
+          </Col>
+          <Col xs={24} md={12}>
+            <Card size="small" title="容量水位">
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="容量字段未采集" />
+              <p className="text-xs text-text-secondary mt-2">
+                需要 cipipe 提供资源池已用率与近 30 天增速；未接入时不显示预计写满时间。
+              </p>
+            </Card>
+          </Col>
+        </Row>
+      )}
+
+      {tab === 'ops' && (
+      <>
       <Row gutter={[12, 12]}>
         <Col xs={12} md={6}>
           <Card size="small"><Statistic title="服务器" value={s?.servers.enabled ?? 0}
@@ -111,6 +182,8 @@ export default function BigScreenDashboard() {
           </Card>
         </Col>
       </Row>
+      </>
+      )}
     </div>
   );
 }
