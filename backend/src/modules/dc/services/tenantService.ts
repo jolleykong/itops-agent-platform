@@ -10,7 +10,7 @@
  * 全部列出来只会让菜单变成噪声。演示组织一旦挂了资源，自然会出现。
  */
 import { cmdbQuery } from '../../../core/cmdb';
-import { isDupResidue } from './ciFilters';
+import { fieldOrgId, isDupResidue } from './ciFilters';
 import { logger } from '../../../utils/logger';
 
 export interface TenantOption {
@@ -55,7 +55,7 @@ export async function buildTenants(force = false): Promise<TenantPayload> {
       for (const entry of Object.values(res.data.objects)) {
         const name = fieldStr(entry.fields, 'name');
         if (isDupResidue(name)) continue;
-        const id = fieldStr(entry.fields, 'org_id');
+        const id = fieldOrgId(entry.fields);
         if (!id || id === '0') continue;
         const label = fieldStr(entry.fields, 'org_id_friendlyname') || `Organization #${id}`;
         const hit = map.get(id);

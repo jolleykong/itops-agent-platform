@@ -20,7 +20,7 @@
  */
 
 import { cmdbQuery } from '../../../core/cmdb';
-import { isDupResidue, isPlaceholderName, parseObjectId } from './ciFilters';
+import { fieldOrgId, isDupResidue, isPlaceholderName, parseObjectId } from './ciFilters';
 import { logger } from '../../../utils/logger';
 
 // ============================================================
@@ -337,7 +337,6 @@ export async function buildResourceStats(
     rawVolumes,
     rawLinks,
     rawVlans,
-    rawIpInterfaces,
     rawVolumeMounts,
     rawFunctionalCi,
     physicalInterfaces,
@@ -352,7 +351,6 @@ export async function buildResourceStats(
     fetchClass('LogicalVolume', 'name,size,lun_id,raid_level,storagesystem_id,storagesystem_id_friendlyname'),
     fetchClass('lnkConnectableCIToNetworkDevice', 'connectableci_id,networkdevice_id'),
     fetchClass('VLAN', 'name,org_id'),
-    fetchClass('IPInterface', 'name'),
     fetchClass('lnkServerToVolume', 'server_id,logicalvolume_id'),
     fetchClass('FunctionalCI', 'name,finalclass,org_id'),
     fetchClass('PhysicalInterface', 'connectableci_id'),
@@ -361,7 +359,7 @@ export async function buildResourceStats(
   // 单租户视图：按 organization 过滤。租户锚点用 CMDB org（当前唯一
   // 已经落在资源上的边界）；dc_orgs 的企业/机房仍用于看板的层级导航。
   const scoped = (rows: ItopEntry[]): ItopEntry[] => (
-    org ? rows.filter(e => fieldStr(e.fields, 'org_id') === org) : rows
+    org ? rows.filter(e => fieldOrgId(e.fields) === org) : rows
   );
   const scopedFunctionalCi = scoped(rawFunctionalCi);
   const scopeStorage = scoped(rawStorageSystems);
@@ -401,10 +399,12 @@ export async function buildResourceStats(
   const volumeMounts = org
     ? rawVolumeMounts.filter(e => scopeIds.has(fieldNum(e.fields, 'server_id')))
     : rawVolumeMounts;
-  // IPInterface 本身没有 org_id；单租户视图按物理接口的 connectableci_id 归属。
+  // 接口统一口径（2026-12-11）：ALL 与单租户都读同一份接口实体，
+  // 归属由 connectableci_id → ci.org_id 派生，不再 ALL 用 IPInterface、
+  // 单租户用 PhysicalInterface 两套口径。
   const ipInterfaces = org
     ? physicalInterfaces.filter(e => scopeIds.has(fieldNum(e.fields, 'connectableci_id')))
-    : rawIpInterfaces;
+    : physicalInterfaces;
 
   // ---- 内核 / 可用性：全部来自 cipipe CMDB ----
   // Zabbix 的 host.get / system.uname / system.sw.os 已在 cipipe 采集侧落库，

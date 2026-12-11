@@ -118,6 +118,17 @@ export function fieldStr(
   return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 }
 
+/** 组织 id 归一：iTop/cipipe 的 org_id 可能是数字或字符串，统一成字符串比较 */
+export function fieldOrgId(
+  fields: Record<string, unknown>,
+  key = 'org_id',
+): string | undefined {
+  const v = fields[key];
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  if (typeof v === 'string' && v.trim()) return v.trim();
+  return undefined;
+}
+
 /** 字段取数字（iTop 外键在 REST 中以整数返回；非数字返回 undefined） */
 export function fieldNum(
   fields: Record<string, unknown>,
@@ -129,10 +140,12 @@ export function fieldNum(
   return undefined;
 }
 
-/** iTop REST 对象键 `Class::<id>` → 数字对象 id */
+/** iTop REST 对象键 `Class::<id>` → 数字对象 id；兼容纯数字 key */
 export function parseObjectId(key: string | number | undefined): number | undefined {
   if (typeof key === 'number') return key;
   if (!key) return undefined;
-  const m = String(key).match(/::(\d+)$/);
+  const s = String(key).trim();
+  if (/^\d+$/.test(s)) return Number(s);
+  const m = s.match(/::(\d+)$/);
   return m ? Number(m[1]) : undefined;
 }

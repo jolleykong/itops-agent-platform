@@ -37,6 +37,7 @@ import { osNameMatchesHost } from './zabbixDbMapService';
 import db from '../../../models/database';
 import {
   fieldNum,
+  fieldOrgId,
   fieldStr,
   hardwareOsSuffix,
   isBandManagementName,
@@ -257,7 +258,7 @@ async function fetchAllCi(org?: string): Promise<RawCi[]> {
   if (!org) return out;
   const storageIds = new Set(
     out
-      .filter(r => r.class === 'StorageSystem' && fieldStr(r.fields, 'org_id') === org)
+      .filter(r => r.class === 'StorageSystem' && fieldOrgId(r.fields) === org)
       .map(r => r.id)
       .filter((id): id is number => id != null),
   );
@@ -267,7 +268,7 @@ async function fetchAllCi(org?: string): Promise<RawCi[]> {
       const sid = fieldNum(r.fields, 'storagesystem_id');
       return sid > 0 && storageIds.has(sid);
     }
-    return fieldStr(r.fields, 'org_id') === org;
+    return fieldOrgId(r.fields) === org;
   });
 }
 
