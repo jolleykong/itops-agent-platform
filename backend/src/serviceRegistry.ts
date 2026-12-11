@@ -49,7 +49,7 @@ import { snmpTrapService } from './modules/network/services/snmpTrapService';
 import { alertAutoAnalyzer } from './modules/alerts/services/alertAutoAnalyzer';
 import { alertCorrelationService } from './modules/alerts/services/alertCorrelationService';
 import { itopSyncService } from './modules/cmdb-sync/services/itopSyncService';
-import { registerCipipeCompatProvider } from './modules/cmdb-sync/services/cmdbQueryProvider';
+import { registerConfiguredCmdbProvider } from './modules/cmdb-sync/services/cmdbQueryProvider';
 import { alertAutoResponseService } from './modules/alerts/services/alertAutoResponse/alertAutoResponseService';
 import { alertProcessor } from './modules/alerts/services/AlertProcessor';
 import { knowledgeEngine } from './modules/ai/services/KnowledgeEngine';
@@ -502,7 +502,7 @@ export function registerAllServices(): void {
  */
 export async function initAllServices(): Promise<void> {
   // S1：先注册 CMDB 只读查询实现，再启动任何会读 CMDB 的服务。
-  registerCipipeCompatProvider();
+  registerConfiguredCmdbProvider();
   registerAllServices();
   await container.initAll();
 }
