@@ -248,7 +248,7 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
     setInline(prev => ({ ...prev, [key]: { loading: true } }));
     try {
       const { data } = await api.get('/dc/ci-chain', {
-        params: { class: node.class, name: node.name },
+        params: { class: node.class, name: node.name, light: 1 },
       });
       const resp = unwrapCiResp(data);
       setInline(prev => ({
@@ -716,10 +716,36 @@ function CiColumn({
                       {st.error && (
                         <p className="text-[9px] py-0.5" style={{ color: scheme.danger }}>✕ {st.error}</p>
                       )}
-                      {st.resp && st.resp.children.length === 0 && (
-                        <p className="text-[9px] py-0.5" style={{ color: scheme.modalTextMuted }}>无下级 CI 对象</p>
+                      {st.resp && st.resp.parents.length === 0 && st.resp.children.length === 0 && (
+                        <p className="text-[9px] py-0.5" style={{ color: scheme.modalTextMuted }}>无关联 CI 对象</p>
                       )}
-                      {st.resp?.children.slice(0, 30).map((cc, j) => (
+                      {st.resp && st.resp.parents.length > 0 && (
+                        <p className="text-[8px] pt-0.5" style={{ color: scheme.modalTextMuted }}>▲ 上级</p>
+                      )}
+                      {st.resp?.parents.slice(0, 10).map((cc, j) => (
+                        <div key={`up-${j}`} className="flex items-center gap-1 py-0.5 min-w-0">
+                          <span
+                            className="text-[8px] px-1 py-0.5 rounded shrink-0"
+                            style={{
+                              background: `rgba(${scheme.accentRgb},0.08)`,
+                              border: `1px solid rgba(${scheme.accentRgb},0.2)`,
+                              color: scheme.accent,
+                            }}
+                          >
+                            {ciClassLabel[cc.class] || cc.class}
+                          </span>
+                          <span className="text-[10px] truncate min-w-0" style={{ color: scheme.text }} title={cc.name}>
+                            {cc.name}
+                          </span>
+                          <span className="ml-auto text-[8px] shrink-0" style={{ color: scheme.modalTextMuted }}>
+                            {cc.relation}
+                          </span>
+                        </div>
+                      ))}
+                      {st.resp && st.resp.children.length > 0 && (
+                        <p className="text-[8px] pt-0.5" style={{ color: scheme.modalTextMuted }}>▼ 下级</p>
+                      )}
+                      {st.resp?.children.slice(0, 20).map((cc, j) => (
                         <div key={`in-${j}`} className="flex items-center gap-1 py-0.5 min-w-0">
                           <span
                             className="text-[8px] px-1 py-0.5 rounded shrink-0"
@@ -739,9 +765,9 @@ function CiColumn({
                           </span>
                         </div>
                       ))}
-                      {st.resp && st.resp.children.length > 30 && (
+                      {st.resp && st.resp.children.length > 20 && (
                         <p className="text-[9px] py-0.5" style={{ color: scheme.modalTextMuted }}>
-                          还有 {st.resp.children.length - 30} 个，点成员列继续展开
+                          还有 {st.resp.children.length - 20} 个，点成员列继续展开
                         </p>
                       )}
                     </div>

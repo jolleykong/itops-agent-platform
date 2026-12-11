@@ -579,7 +579,8 @@ export async function getCiChain(params: {
   deviceId?: string;
   deviceType?: string;
   deviceName?: string;
-}): Promise<CiChain> {
+}, options?: { light?: boolean }): Promise<CiChain> {
+  const light = options?.light === true;
   // ── 1. 解析目标 CI（槽位设备首查路径） ──
   let className = params.class?.trim();
   let name = params.name?.trim();
@@ -709,10 +710,14 @@ export async function getCiChain(params: {
         }
       }
       // Zabbix gv$instance 派生：DBServer → 其 RAC 全部 OS 节点（跨集群实例）
-      try {
-        parents.push(...(await dbServerOsParents(name)));
-      } catch (err) {
-        logger.warn(`ciChain dbServerOsParents failed for ${name}: ${(err as Error).message}`);
+      // light 模式跳过：这是直连 Zabbix 的派生链，慢且不属于 CMDB 配置关系；
+      // 机柜看板的内联展开只需要承载对象/集群这两条快边。
+      if (!light) {
+        try {
+          parents.push(...(await dbServerOsParents(name)));
+        } catch (err) {
+          logger.warn(`ciChain dbServerOsParents failed for ${name}: ${(err as Error).message}`);
+        }
       }
       // 所属集群（2026-11-29）：一个 RAC 集群下常有一二十个库，
       // 单看实例看不到「同集群还有谁」。数字外键优先，名称兜底。
@@ -768,7 +773,7 @@ export async function getCiChain(params: {
   }
 
   // 硬件服务器追加本地 OS 层（Zabbix agent 主机，iTop 不独立建 CI）
-  if (self.class === 'Server') {
+  if (self.class === 'Server' && !light) {
     children.push(...localOsChildren(name));
   }
 
@@ -795,16 +800,18 @@ export async function getCiChain(params: {
     //    ARP 端口/VLAN 虚拟节点已移除 —— 那是运行态观测，按架构定位总纲不进
     //    CMDB，消费端也不该出现（2026-11-28 用户定调只从 iTop 消费）。
     const host = selfIp || name;
-    try {
-      const cdp = await cdpPeerNodes(host);
-      const seenCdp = new Set(children.map(c => `${c.class}:${c.name}`));
-      for (const c of cdp.children) {
-        const k = `${c.class}:${c.name}`;
-        if (!seenCdp.has(k)) { seenCdp.add(k); children.push(c); }
+    if (!light) {
+      try {
+        const cdp = await cdpPeerNodes(host);
+        const seenCdp = new Set(children.map(c => `${c.class}:${c.name}`));
+        for (const c of cdp.children) {
+          const k = `${c.class}:${c.name}`;
+          if (!seenCdp.has(k)) { seenCdp.add(k); children.push(c); }
+        }
+        parents.push(...cdp.parents);
+      } catch (err) {
+        logger.warn(`ciChain cdpPeerNodes failed for ${name}: ${(err as Error).message}`);
       }
-      parents.push(...cdp.parents);
-    } catch (err) {
-      logger.warn(`ciChain cdpPeerNodes failed for ${name}: ${(err as Error).message}`);
     }
   }
 

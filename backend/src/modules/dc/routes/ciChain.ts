@@ -17,7 +17,7 @@ router.get('/', async (req: Request, res: Response) => {
       deviceId: req.query.deviceId as string | undefined,
       deviceType: req.query.deviceType as string | undefined,
       deviceName: req.query.deviceName as string | undefined,
-    });
+    }, { light: req.query.light === '1' || req.query.light === 'true' });
     res.json({ success: true, data: chain });
   } catch (error: unknown) {
     logger.error('Failed to resolve CI chain:', error);
