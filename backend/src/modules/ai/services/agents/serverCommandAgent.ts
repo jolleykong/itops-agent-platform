@@ -4,6 +4,7 @@
  * 负责真实执行服务器命令，支持多台服务器
  */
 
+import { createHash } from 'crypto';
 import { serversRepo } from '../../../../repositories';
 import { logger } from '../../../../utils/logger';
 import { executeCommand } from '../../../servers/services/sshService';
@@ -58,7 +59,19 @@ export async function executeServerCommandAgent(input: string, context?: AgentEx
   }
   
   logger.info('💻 Selected server IDs:', serverIds);
-  
+
+  // 修复类命令必须锁定唯一目标服务器，禁止退化成“全部启用服务器”。
+  if (context?.requireSingleServer && (!serverIds || serverIds.length !== 1)) {
+    return '## 拒绝执行\n\n**错误**: 修复类命令必须指定唯一目标服务器，当前未指定或指定了多台。';
+  }
+  // 审批时的命令哈希必须与执行时一致，防止审批后被篡改。
+  if (context?.commandHash && command) {
+    const actual = createHash('sha256').update(command).digest('hex');
+    if (actual !== String(context.commandHash)) {
+      return '## 拒绝执行\n\n**错误**: 命令哈希与审批时不一致，可能被篡改。';
+    }
+  }
+
   const servers = getEnabledServers();
   if (servers.length === 0) {
     return '## 无法执行操作\n\n**错误**: 没有找到可用的服务器。请先在服务器管理中添加服务器。';

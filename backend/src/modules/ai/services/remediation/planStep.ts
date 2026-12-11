@@ -5,10 +5,36 @@
  * =============================================================================
  */
 
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import type { WorkflowNode, WorkflowEdge, WorkflowParsed } from '../../../../types';
 import type { AiRemediationInput } from './aiRemediationService';
 import { impl_generateVerificationPrompt, impl_generateRollbackPrompt } from './analysisStep';
+
+/** 平台侧命令风险判定：与模型自评取较高者，避免模型低报。 */
+const HIGH_RISK_PATTERNS = [
+  /\brm\s+-rf\b/i, /\bmkfs\b/i, /\bdd\s+if=/i, /\bshutdown\b/i,
+  /\breboot\b/i, /\binit\s+[06]\b/i, /\biptables\s+-F\b/i,
+  /\bDROP\s+(DATABASE|TABLE)\b/i, /\bDELETE\s+FROM\b(?!.*\bWHERE\b)/i,
+  /\bchmod\s+777\b/i, /\bpasswd\b/i, /\buserdel\b/i, /\btruncate\b/i,
+  /\bcurl\b[^\n]*\|\s*(sh|bash)\b/i, />\s*\/dev\/sd/i,
+];
+const MEDIUM_RISK_PATTERNS = [
+  /\bsystemctl\s+(restart|stop|disable)\b/i, /\bservice\s+\S+\s+(restart|stop)\b/i,
+  /\bkill\b/i, /\bchmod\b/i, /\bchown\b/i, /\bsed\s+-i\b/i,
+  /\bmv\b/i, /\bcp\b/i, /\brm\b/i, /\bdocker\s+(restart|stop|rm)\b/i,
+  /\bkubectl\s+delete\b/i, /\b(ALTER|UPDATE|INSERT)\b/i,
+];
+
+export function assessCommandRisk(commands: string[]): 'low' | 'medium' | 'high' {
+  const text = (commands || []).join('\n');
+  if (HIGH_RISK_PATTERNS.some(re => re.test(text))) return 'high';
+  if (MEDIUM_RISK_PATTERNS.some(re => re.test(text))) return 'medium';
+  return 'low';
+}
+
+export function commandHash(commands: string[]): string {
+  return createHash('sha256').update((commands || []).join('\n')).digest('hex');
+}
 
 /**
  * 生成修复工作流
@@ -29,6 +55,8 @@ export function impl_generateRemediationWorkflow(
 
   // 构建修复命令的 prompt
   const commandsText = input.remediationCommands.map((cmd, i) => `${i + 1}. ${cmd}`).join('\n');
+  const hash = commandHash(input.remediationCommands);
+  const commandText = input.remediationCommands.join('\n');
   const executionPrompt = `你是一个运维执行专家。请在设备 ${input.deviceName}(${input.deviceIp}) 上执行以下修复命令：
 
 ${commandsText}
@@ -65,7 +93,7 @@ ${input.diagnosis.substring(0, 1000)}
         label: `审批修复方案 (${input.riskLevel.toUpperCase()} 风险)`,
         description: `AI 建议对 ${input.deviceName}(${input.deviceIp}) 执行修复操作，共 ${input.remediationCommands.length} 条命令`,
         approvalConfig: {
-          description: `修复方案:\n${commandsText}\n\n风险等级: ${input.riskLevel}\n目标设备: ${input.deviceName}(${input.deviceIp})`,
+          description: `修复方案:\n${commandsText}\n\n风险等级: ${input.riskLevel}\n目标设备: ${input.deviceName}(${input.deviceIp})\n命令哈希: ${hash}`,
           timeout: timeoutSeconds,
           timeoutAction: 'reject' as const,
           approvers: ['admin'],
@@ -84,6 +112,10 @@ ${input.diagnosis.substring(0, 1000)}
         prompt: executionPrompt,
         inputKey: 'approval_result',
         outputKey: 'execution_result',
+        serverId: input.deviceId,
+        command: commandText,
+        commandHash: hash,
+        requireSingleServer: true,
       },
     },
     {
@@ -98,6 +130,8 @@ ${input.diagnosis.substring(0, 1000)}
         prompt: verificationPrompt,
         inputKey: 'execution_result',
         outputKey: 'verification_result',
+        serverId: input.deviceId,
+        requireSingleServer: true,
       },
     },
     {
@@ -112,6 +146,8 @@ ${input.diagnosis.substring(0, 1000)}
         prompt: rollbackPrompt,
         inputKey: 'verification_result',
         outputKey: 'rollback_result',
+        serverId: input.deviceId,
+        requireSingleServer: true,
       },
     },
   ];

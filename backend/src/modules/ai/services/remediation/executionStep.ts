@@ -11,6 +11,7 @@ import type { AiRemediationCreateInput } from '../../../../repositories';
 import { logger } from '../../../../utils/logger';
 import { executeWorkflow } from '../../../workflow/services/workflowExecutor';
 import type { AiRemediationInput, AiRemediationRecord } from './aiRemediationService';
+import { assessCommandRisk } from './planStep';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import type { WorkflowParsed } from '../../../../types';
 
@@ -31,22 +32,31 @@ export async function impl_createAndExecute(
   let record: AiRemediationRecord | undefined;
 
   try {
+    // 风险取高：模型自评 vs 平台按命令模式判定，避免模型低报。
+    const assessed = assessCommandRisk(input.remediationCommands);
+    const rank = { low: 0, medium: 1, high: 2 } as const;
+    const effectiveRisk = rank[assessed] > rank[input.riskLevel] ? assessed : input.riskLevel;
+    if (effectiveRisk !== input.riskLevel) {
+      logger.warn(`[AI Remediation] 风险等级由 ${input.riskLevel} 提升为 ${effectiveRisk}（平台命令判定=${assessed}）`);
+    }
+    const safeInput: AiRemediationInput = { ...input, riskLevel: effectiveRisk };
+
     // 1. 创建修复记录（由 repository 生成 id）
     const created = aiRemediationRepository.create({
-      alert_id: input.alertId,
-      device_id: input.deviceId,
-      device_name: input.deviceName,
-      device_ip: input.deviceIp,
-      diagnosis: input.diagnosis,
-      remediation_commands: input.remediationCommands,
-      risk_level: input.riskLevel,
+      alert_id: safeInput.alertId,
+      device_id: safeInput.deviceId,
+      device_name: safeInput.deviceName,
+      device_ip: safeInput.deviceIp,
+      diagnosis: safeInput.diagnosis,
+      remediation_commands: safeInput.remediationCommands,
+      risk_level: safeInput.riskLevel,
     });
 
     record = created as unknown as AiRemediationRecord;
-    logger.info(`🔧 [AI Remediation] Created record ${record.id} for alert ${input.alertId}`);
+    logger.info(`🔧 [AI Remediation] Created record ${record.id} for alert ${safeInput.alertId}`);
 
     // 2. 生成修复工作流
-    const { workflow, workflowParsed } = service.generateRemediationWorkflow(input, record.id);
+    const { workflow, workflowParsed } = service.generateRemediationWorkflow(safeInput, record.id);
 
     // 3. 保存工作流到数据库
     const workflowId = impl_saveWorkflow(workflow);
@@ -58,13 +68,13 @@ export async function impl_createAndExecute(
     tasksRepo.createPendingWithContext({
       id: taskId,
       workflow_id: workflowId,
-      name: `AI 修复: ${input.alertTitle}`,
+      name: `AI 修复: ${safeInput.alertTitle}`,
       context: JSON.stringify({
-        alert_id: input.alertId,
-        device_id: input.deviceId,
-        device_ip: input.deviceIp,
+        alert_id: safeInput.alertId,
+        device_id: safeInput.deviceId,
+        device_ip: safeInput.deviceIp,
         remediation_id: record.id,
-        risk_level: input.riskLevel,
+        risk_level: safeInput.riskLevel,
       }),
     });
     record.task_id = taskId;
@@ -77,11 +87,11 @@ export async function impl_createAndExecute(
     setImmediate(async () => {
       try {
         await executeWorkflow(taskId, workflowParsed, undefined, {
-          alert_id: input.alertId,
-          device_id: input.deviceId,
-          device_ip: input.deviceIp,
+          alert_id: safeInput.alertId,
+          device_id: safeInput.deviceId,
+          device_ip: safeInput.deviceIp,
           remediation_id: record!.id,
-          risk_level: input.riskLevel,
+          risk_level: safeInput.riskLevel,
         });
       } catch (err) {
         logger.error(`[AI Remediation] Workflow execution failed:`, err);

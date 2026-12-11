@@ -135,13 +135,20 @@ export async function handleAgentNode(ctx: NodeHandlerCtx): Promise<NodeHandlerR
       addTaskLog(taskId, { type: 'thinking', content: step, nodeId });
     }
 
-    logger.info(`🤖 Calling executeAgentNode with agentId: ${node.data.agentId} context:`, executionContext.variables);
+    const agentContext = {
+      ...executionContext.variables,
+      ...(node.data.serverId ? { serverId: node.data.serverId } : {}),
+      ...(node.data.command ? { command: node.data.command } : {}),
+      ...(node.data.commandHash ? { commandHash: node.data.commandHash } : {}),
+      ...(node.data.requireSingleServer ? { requireSingleServer: true } : {}),
+    };
+    logger.info(`🤖 Calling executeAgentNode with agentId: ${node.data.agentId} context:`, agentContext);
 
     if (!node.data.agentId) {
       throw new Error(`Node ${nodeId} is missing agentId`);
     }
 
-    const output = await executeAgentNode(node.data.agentId, input, executionContext.variables);
+    const output = await executeAgentNode(node.data.agentId, input, agentContext);
 
     nodeResults[nodeId] = {
       status: 'success',
