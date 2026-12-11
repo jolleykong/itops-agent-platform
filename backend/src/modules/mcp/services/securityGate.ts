@@ -24,6 +24,7 @@ import type { SecurityCheckResult, SecurityGateConfig, ApprovalTicket } from './
 import { checkReadOnly } from './securityGate/layer1ReadOnly';
 import {
   checkApproval,
+  consumeApprovalTicket,
   createApprovalTicket,
   approve,
   getApprovalTicket,
@@ -148,6 +149,22 @@ export class SecurityGate {
 
   approve(ticketId: string, approverId: string): boolean {
     return approve(this.ctx.approvalTickets, ticketId, approverId);
+  }
+
+  /** 校验并消费票据（供 REST 命令通道复用 MCP 审批规则） */
+  consumeApprovalTicket(
+    ticketId: string,
+    toolName: string,
+    userId: string | undefined,
+    argsHash: string,
+  ): SecurityCheckResult {
+    return consumeApprovalTicket(
+      this.ctx.approvalTickets,
+      ticketId,
+      toolName,
+      userId,
+      argsHash,
+    );
   }
 
   getApprovalTicket(ticketId: string): ApprovalTicket | undefined {

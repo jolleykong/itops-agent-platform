@@ -198,6 +198,35 @@ export async function finalizeWorkflow(
     }
   }
 
+  // ── ai_remediations 状态回写 ──
+  // 成功必须从 waiting_approval/approved 收敛到 success；普通失败也要收敛，
+  // 验证失败/回滚失败的分支已在上面写入 failed（保留其回滚摘要）。
+  try {
+    const ctxJson = tasksRepo.getContext(taskId);
+    const ctx = ctxJson ? JSON.parse(ctxJson) : {};
+    if (ctx.remediation_id) {
+      const existing = aiRemediationRepository.getById(ctx.remediation_id);
+      const alreadyMarkedFailed = verificationFailed && existing?.status === 'failed';
+      if (!alreadyMarkedFailed) {
+        const summary = JSON.stringify({
+          taskId,
+          workflowId: workflow.id,
+          status,
+          completedAt: new Date().toISOString(),
+          successCount: Object.values(nodeResults).filter(r => r.status === 'success').length,
+          failedCount: Object.values(nodeResults).filter(r => r.status === 'failed').length,
+          verification: verificationNode ? nodeResults[verificationNode.id]?.status : 'not_configured',
+        });
+        aiRemediationRepository.updateStatusFields(
+          ctx.remediation_id,
+          status === 'completed' ? 'success' : 'failed',
+          summary,
+          status === 'completed' ? undefined : (errorMessage || 'workflow failed'),
+        );
+      }
+    }
+  } catch { /* ai_remediations 表可能不存在 */ }
+
   // ── 反馈通知 ──
   const successCount = Object.values(nodeResults).filter(r => r.status === 'success').length;
   const failedCount = Object.values(nodeResults).filter(r => r.status === 'failed').length;

@@ -20,7 +20,7 @@
 - `executeCommand` 是底层执行入口：会记录历史、更新 last_connected、失败返回结构化结果，不抛给调用方。
 - 连接优先复用 `sshPool`；一次性 `sshKeyId` 连接不入池、用后关闭。
 - 合规扫描只调用只读检查命令；信息/指标采集通过 serverInfoCollector。
-- 审批不在此模块内：MCP `ssh.exec` 的审批在 securityGate；workflow/REST 命令通道各有自己的授权链。
+- 审批不在此模块内：MCP `ssh.exec` 与 REST `/server-commands/:id/exec` 都走 securityGate 票据；workflow 命令通道有自己的审批节点。
 
 ## 4. 依赖
 
@@ -32,7 +32,7 @@
 ## 5. 已知的坑与不要照抄的地方
 
 - `executeCommand` 接受字符串命令，调用方必须自行保证参数安全；只读诊断要转义/白名单，不能把用户输入直接拼 shell。
-- 不要在 service 里假设“调用方已审批”；审批属于上层链路。
+- 不要在 service 里假设“调用方已审批”；审批属于上层链路（REST 入口已强制校验 `server.command.exec` 票据）。
 - 不要把 `servers` 当 CMDB 唯一清单：cipipe 退役/生命周期变化后，本地副本可能滞后。
 - SSH 凭证只存引用/密文，不要在日志/响应里回传密码或私钥。
 - 多次连续 SSH 操作注意连接池与 remote sshd 限流，避免短时间密集建连。

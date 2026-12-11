@@ -8,8 +8,19 @@ import { requireRole } from '../../../middleware/auth';
 import { validateBody, validateParams } from '../../../middleware/validation';
 import { commonSchemas, serverCommandSchemas } from '../../../shared/schemas/apiValidation';
 import { createAuditLog } from '../../audit/services/auditService';
+import { z } from 'zod';
+import { securityGate } from '../../mcp/services/securityGate';
+import {
+  SERVER_COMMAND_APPROVAL_TOOL,
+  serverCommandApprovalHash,
+} from '../../mcp/services/securityGate/approvalBinding';
 
 const router = Router();
+
+// REST 执行必须携带审批票据：toolName=server.command.exec，绑定 serverId+command
+const execCommandSchema = serverCommandSchemas.execCommand.extend({
+  approval_ticket: z.string().min(1).max(200).optional(),
+});
 
 router.post('/:id/test', requireRole('admin', 'operator'), validateParams(commonSchemas.idParam), async (req: Request, res: Response) => {
   try {
@@ -20,10 +31,48 @@ router.post('/:id/test', requireRole('admin', 'operator'), validateParams(common
   }
 });
 
-router.post('/:id/exec', requireRole('admin', 'operator'), validateParams(commonSchemas.idParam), validateBody(serverCommandSchemas.execCommand), async (req: Request & { user?: { id: string } }, res: Response) => {
+router.post('/:id/exec', requireRole('admin', 'operator'), validateParams(commonSchemas.idParam), validateBody(execCommandSchema), async (req: Request & { user?: { id: string } }, res: Response) => {
   try {
-    const { command, timeout, ssh_key_id, persist_ssh_key } = req.body;
+    const { command, timeout, ssh_key_id, persist_ssh_key, approval_ticket } = req.body;
     const userId = req.user?.id || 'unknown';
+    const approvalHash = serverCommandApprovalHash(req.params.id, command);
+
+    // 与 MCP ssh.exec 同一条审批规则：REST 执行也必须持有已批准的票据。
+    // 票据由 POST /api/v1/mcp/approval/create 创建，toolName=server.command.exec，
+    // args={serverId, command}；admin 审批且不能自批；一次性消费。
+    const approval = securityGate.consumeApprovalTicket(
+      approval_ticket || '',
+      SERVER_COMMAND_APPROVAL_TOOL,
+      userId,
+      approvalHash,
+    );
+    if (!approval.passed) {
+      createAuditLog({
+        user_id: userId,
+        action: 'command-execute-denied',
+        resource_type: 'server',
+        resource_id: req.params.id,
+        details: {
+          command,
+          reason: approval.reason || 'approval ticket required',
+          ticketProvided: !!approval_ticket,
+        } as any,
+      });
+      res.status(403).json({
+        success: false,
+        code: 'APPROVAL_REQUIRED',
+        error: 'REST 命令执行需要审批票据',
+        reason: approval.reason || 'approval ticket required',
+        approval: {
+          toolName: SERVER_COMMAND_APPROVAL_TOOL,
+          args: { serverId: req.params.id, command },
+          argsHash: approvalHash,
+          createEndpoint: 'POST /api/v1/mcp/approval/create',
+          approveEndpoint: 'POST /api/v1/mcp/approval/approve',
+        },
+      });
+      return;
+    }
 
     // 通过 auditService 记录命令审计（避免 routes 直访 auditLogRepository）
     createAuditLog({
@@ -31,7 +80,14 @@ router.post('/:id/exec', requireRole('admin', 'operator'), validateParams(common
       action: 'command-execute',
       resource_type: 'server',
       resource_id: req.params.id,
-      details: { command, isSafe: true, warnings: [], ssh_key_id: ssh_key_id || undefined, persist_ssh_key: !!persist_ssh_key } as any,
+      details: {
+        command,
+        isSafe: true,
+        warnings: [],
+        ssh_key_id: ssh_key_id || undefined,
+        persist_ssh_key: !!persist_ssh_key,
+        approval_ticket: approval_ticket || undefined,
+      } as any,
     });
 
     // "保持密钥"：把本次指定的凭据持久化关联到服务器（下次默认选中）

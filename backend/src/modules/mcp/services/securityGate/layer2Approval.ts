@@ -49,14 +49,44 @@ export function checkApproval(
       reason: `Invalid approval ticket: ${ticketId}`,
     };
   }
-  if (ticket.toolName !== tool.name) {
+  return consumeApprovalTicket(
+    approvalTickets,
+    ticketId,
+    tool.name,
+    context.userId,
+    hashToolArgs(args),
+  );
+}
+
+/**
+ * 校验并消费一张票据（工具名 + 调用者 + 参数哈希 + 一次性 + 未过期）。
+ *
+ * MCP 的 checkApproval 与 REST 命令通道共用这套规则；
+ * REST 侧直接传入 server.command.exec 与 serverCommandApprovalHash()。
+ */
+export function consumeApprovalTicket(
+  approvalTickets: Map<string, ApprovalTicket>,
+  ticketId: string,
+  toolName: string,
+  userId: string | undefined,
+  argsHash: string,
+): SecurityCheckResult {
+  const ticket = approvalTickets.get(ticketId);
+  if (!ticket) {
     return {
       passed: false,
       level: 'block',
-      reason: `Approval ticket ${ticketId} is for tool "${ticket.toolName}", not "${tool.name}"`,
+      reason: `Invalid approval ticket: ${ticketId}`,
     };
   }
-  if (ticket.userId && ticket.userId !== context.userId) {
+  if (ticket.toolName !== toolName) {
+    return {
+      passed: false,
+      level: 'block',
+      reason: `Approval ticket ${ticketId} is for tool "${ticket.toolName}", not "${toolName}"`,
+    };
+  }
+  if (ticket.userId && ticket.userId !== userId) {
     return {
       passed: false,
       level: 'block',
@@ -84,9 +114,7 @@ export function checkApproval(
       reason: `Approval ticket ${ticketId} expired`,
     };
   }
-
-  const currentHash = hashToolArgs(args);
-  if (ticket.argsHash !== currentHash) {
+  if (ticket.argsHash !== argsHash) {
     return {
       passed: false,
       level: 'block',
@@ -96,7 +124,7 @@ export function checkApproval(
 
   // 一次审批只允许一次执行：先消费票据，避免并发/重放
   ticket.usedAt = Date.now();
-  ticket.usedBy = context.userId;
+  ticket.usedBy = userId;
   return { passed: true };
 }
 

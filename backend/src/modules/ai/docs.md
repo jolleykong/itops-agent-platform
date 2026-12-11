@@ -39,3 +39,5 @@
 - 不要把完整 input_text/output_text 直接塞进工作台/接口；只返回截断摘要。
 - 不要把 `agent_executions` / `remediation_executions` 再写入 `ai_actions`，否则工作台重复计数。
 - AI 修复执行不要直接调 `servers.executeCommand` 绕过审批；现有修复链有自己的审批与回滚。
+- `/ai-remediations/:id/approve` 只改记录状态；有暂停工作流时必须再调 `/api/v1/approvals/:id/approve` 才恢复执行。
+- 工作流成功结束会把 `ai_remediations.status` 回写 `success`；命令哈希不一致/多目标属于拒绝，节点会失败而不是成功。

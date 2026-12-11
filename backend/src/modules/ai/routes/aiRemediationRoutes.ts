@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { aiRemediationService } from '../services/remediation/aiRemediationService';
 import { authenticateToken, requireRole } from '../../../middleware/auth';
 import { logger } from '../../../utils/logger';
+import { approvalsRepo } from '../../../repositories';
 
 const router = Router();
 
@@ -80,6 +81,8 @@ router.get('/alert/:alertId', authenticateToken, (req: Request, res: Response) =
 });
 
 // 批准 AI 修复方案（前端 2026-07-06 接入）
+// 注意：这里只更新 ai_remediations 记录状态，不恢复已暂停的工作流。
+// 工作流真正恢复必须走 POST /api/v1/approvals/:approvalId/approve。
 router.post(
   '/:id/approve',
   authenticateToken,
@@ -91,10 +94,24 @@ router.post(
         return res.status(404).json({ success: false, message: 'AI remediation not found' });
       }
       aiRemediationService.updateStatus(req.params.id, 'approved');
+
+      const pendingApproval = record.task_id
+        ? approvalsRepo.getPendingByTask(record.task_id)
+        : undefined;
       res.json({
         success: true,
-        message: 'AI 修复方案已批准',
-        data: { id: req.params.id, status: 'approved' },
+        message: pendingApproval
+          ? '已标记修复记录为 approved；工作流仍在等待审批，请调用 POST /api/v1/approvals/:approvalId/approve 恢复执行'
+          : 'AI 修复方案已批准（仅记录状态）',
+        data: {
+          id: req.params.id,
+          status: 'approved',
+          workflowPaused: !!pendingApproval,
+          approvalId: pendingApproval?.id,
+          resumeEndpoint: pendingApproval
+            ? `/api/v1/approvals/${pendingApproval.id}/approve`
+            : undefined,
+        },
       });
     } catch (error) {
       logger.error('Failed to approve AI remediation:', error);
@@ -104,6 +121,7 @@ router.post(
 );
 
 // 拒绝 AI 修复方案（前端 2026-07-06 接入）
+// 同样只改记录状态；要终止工作流需走 POST /api/v1/approvals/:approvalId/reject。
 router.post('/:id/reject', authenticateToken, (req: Request, res: Response) => {
   try {
     const record = aiRemediationService.getRecord(req.params.id);
@@ -111,10 +129,24 @@ router.post('/:id/reject', authenticateToken, (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'AI remediation not found' });
     }
     aiRemediationService.updateStatus(req.params.id, 'rejected');
+
+    const pendingApproval = record.task_id
+      ? approvalsRepo.getPendingByTask(record.task_id)
+      : undefined;
     res.json({
       success: true,
-      message: 'AI 修复方案已拒绝',
-      data: { id: req.params.id, status: 'rejected' },
+      message: pendingApproval
+        ? '已标记修复记录为 rejected；工作流仍暂停，请调用 POST /api/v1/approvals/:approvalId/reject 终止'
+        : 'AI 修复方案已拒绝（仅记录状态）',
+      data: {
+        id: req.params.id,
+        status: 'rejected',
+        workflowPaused: !!pendingApproval,
+        approvalId: pendingApproval?.id,
+        rejectEndpoint: pendingApproval
+          ? `/api/v1/approvals/${pendingApproval.id}/reject`
+          : undefined,
+      },
     });
   } catch (error) {
     logger.error('Failed to reject AI remediation:', error);

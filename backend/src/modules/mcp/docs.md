@@ -18,6 +18,7 @@
 - 调用链：gateway → `toolRegistry.invoke` → Zod 校验 → `securityGate.check` → handler → `ai_actions` 审计。
 - 安全门 6 层：L1 只读、L2 审批、L3 注入、L5 隔离、执行、L4 输出凭证。
 - `ssh.exec` / `ssh.viewFile` 需审批；票据绑定 toolName、userId、参数 SHA-256，一次性消费。
+- REST 命令通道复用同一票据 Map：`toolName=server.command.exec`，绑定 `{serverId, command}`，仍需 admin 审批且禁止自批。
 - `/approval/approve` 仅 admin，且不能批准自己的票据。
 - 只读诊断命令必须转义用户参数；`ssh.exec` 等任意命令/任意文件读取不得绕过审批。
 - 旧 Agent 工具 `ssh-exec` / `view-file` 已停用，Agent 只能走 MCP。
@@ -36,4 +37,4 @@
 - 票据是进程内状态，重启丢失、多实例不共享；不要把它当持久审批。
 - 审批票据只能使用一次；执行失败或后续安全层拦截后需重新审批。
 - `billing` 的解耦：MCP 不负责 cipipe 账单鉴权；`cipipeClient` 统一带 `CIPIPE_TOKEN`/`CIPIPE_PASS`。
-- workflow provider `ssh-exec` 和 `POST /servers/:id/exec` 是 MCP 之外的独立命令通道，不要在文档里声称所有命令都经过 MCP 审批。
+- workflow provider `ssh-exec` 是 MCP 之外的独立命令通道；`POST /server-commands/:id/exec` 也必须带 `server.command.exec` 审批票据。

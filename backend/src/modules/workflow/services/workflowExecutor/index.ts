@@ -1,6 +1,6 @@
 import { getIOInstance } from '../../../../shared/websocket/io';
 import { logger } from '../../../../utils/logger';
-import { tasksRepo, workflowsRepo, approvalsRepo } from '../../../../repositories';
+import { tasksRepo, workflowsRepo, approvalsRepo, aiRemediationRepository } from '../../../../repositories';
 import type {
   WorkflowNode,
   WorkflowEdge,
@@ -92,6 +92,20 @@ export async function executeWorkflow(
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     tasksRepo.updateStatusFailureFinalize(taskId, 'failed');
+
+    // 防止 AI 修复记录永远停在 approved/waiting_approval。
+    try {
+      const ctxJson = tasksRepo.getContext(taskId);
+      const ctx = ctxJson ? JSON.parse(ctxJson) : {};
+      if (ctx.remediation_id) {
+        aiRemediationRepository.updateStatusFields(
+          ctx.remediation_id,
+          'failed',
+          JSON.stringify({ taskId, status: 'failed', failedAt: new Date().toISOString(), error: errorMessage }),
+          errorMessage,
+        );
+      }
+    } catch { /* ai_remediations 表可能不存在 */ }
 
     try {
       await generateWorkflowExecutionReport(taskId, workflow, nodes, nodeResults, executionOrder, 'failed', errorMessage);

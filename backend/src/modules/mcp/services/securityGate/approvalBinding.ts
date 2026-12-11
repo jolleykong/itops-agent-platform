@@ -30,4 +30,21 @@ export function hashToolArgs(args?: Record<string, unknown>): string {
   return createHash('sha256').update(canonical(args ?? {})).digest('hex');
 }
 
+/**
+ * REST 命令通道的审批目标（不是 MCP 工具，不进入 toolRegistry）。
+ * 复用同一张进程内票据 Map，绑定 serverId + 原始 command。
+ */
+export const SERVER_COMMAND_APPROVAL_TOOL = 'server.command.exec';
+
+export function serverCommandApprovalArgs(
+  serverId: string,
+  command: string,
+): Record<string, unknown> {
+  return { serverId, command };
+}
+
+export function serverCommandApprovalHash(serverId: string, command: string): string {
+  return hashToolArgs(serverCommandApprovalArgs(serverId, command));
+}
+
 export { canonical as canonicalToolArgs };

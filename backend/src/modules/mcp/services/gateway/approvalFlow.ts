@@ -5,9 +5,17 @@
 import type { Request, Response } from 'express';
 import type { Router } from 'express';
 import { securityGate } from '../securityGate';
+import { SERVER_COMMAND_APPROVAL_TOOL } from '../securityGate/approvalBinding';
 import { toolRegistry } from '../toolRegistry';
 import { externalServerManager } from '../externalServerManager';
 import { requireRole } from '../../../../middleware/auth';
+import { z } from 'zod';
+
+/** REST 命令通道的审批参数：只绑定 serverId + 原始 command */
+const restCommandApprovalArgsSchema = z.object({
+  serverId: z.string().min(1, 'serverId is required'),
+  command: z.string().min(1, 'command is required').max(10000),
+});
 
 /**
  * 注册审批流程 + 安全审计 + 外部 MCP Server 管理路由
@@ -32,13 +40,16 @@ export function registerApprovalFlowRoutes(router: Router): void {
         return;
       }
       const tool = toolRegistry.get(toolName);
-      if (!tool) {
-        res.status(400).json({ error: `Unknown tool: ${toolName}` });
-        return;
-      }
-      if (!tool.annotations.requiresApproval) {
-        res.status(400).json({ error: `Tool ${toolName} does not require approval` });
-        return;
+      const isRestCommandApproval = toolName === SERVER_COMMAND_APPROVAL_TOOL;
+      if (!isRestCommandApproval) {
+        if (!tool) {
+          res.status(400).json({ error: `Unknown tool: ${toolName}` });
+          return;
+        }
+        if (!tool.annotations.requiresApproval) {
+          res.status(400).json({ error: `Tool ${toolName} does not require approval` });
+          return;
+        }
       }
 
       // 票据绑定调用者与精确参数：审批人看到的就是即将执行的参数。
@@ -48,7 +59,18 @@ export function registerApprovalFlowRoutes(router: Router): void {
         return;
       }
       let normalizedArgs: Record<string, unknown> | undefined;
-      if (args !== undefined) {
+      if (isRestCommandApproval) {
+        // 合成审批目标：不是 MCP 工具，但复用同一张票据 Map 与审批接口。
+        const parsed = restCommandApprovalArgsSchema.safeParse(args);
+        if (!parsed.success) {
+          res.status(400).json({
+            error: `${SERVER_COMMAND_APPROVAL_TOOL} requires args.serverId and args.command`,
+            details: parsed.error.errors.map((e) => `${e.path.join('.')}: ${e.message}`),
+          });
+          return;
+        }
+        normalizedArgs = parsed.data;
+      } else if (args !== undefined && tool) {
         const parsed = tool.inputSchema.safeParse(args);
         if (!parsed.success) {
           res.status(400).json({

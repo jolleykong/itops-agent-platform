@@ -33,6 +33,16 @@ export const approvalsRepo = {
     return db.prepare('SELECT * FROM approval_requests WHERE id = ?').get(id) as ApprovalRequest | undefined;
   },
 
+  /** 查询某任务当前待审批的记录（用于提示正确入口） */
+  getPendingByTask(taskId: string): ApprovalRequest | undefined {
+    return db.prepare(`
+      SELECT * FROM approval_requests
+      WHERE task_id = ? AND status = 'pending'
+      ORDER BY created_at DESC
+      LIMIT 1
+    `).get(taskId) as ApprovalRequest | undefined;
+  },
+
   /** 创建审批请求 */
   create(input: {
     id: string;
