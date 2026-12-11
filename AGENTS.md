@@ -134,6 +134,7 @@ docs/       # 项目报告
 
 - **SQLite 维护**：使用 WAL 模式，由 backend/src/models/database/maintenance.ts 在每天 4:00 自动执行 wal_checkpoint(TRUNCATE)
 - **服务初始化禁忌**：⚠️ **禁止在构造函数中调用任何访问 db 的方法**，必须通过公共 init() 方法由 serviceRegistry 在 db ready 后触发
+- **跨模块 service import 登记**：新增 `modules/<A>/services/**` 对其他模块 `modules/<B>/services/**` 的 import 前，必须先运行 `node scripts/check-module-boundaries.js --update` 在 `backend/module-boundaries.json` 生成条目，并人工补全 `reason`/`owner`；未登记的跨模块 service import 会被 `npm run check:boundaries` 报错（当前观察期，不阻断 CI）
 
 ### 8.4 经验教训（L1 错误追加处）
 

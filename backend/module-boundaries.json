@@ -1,0 +1,1194 @@
+{
+  "version": 1,
+  "description": "跨模块 service import 登记（只增不删；新增项需人工确认）",
+  "entries": [
+    {
+      "from": "ai",
+      "to": "alerts",
+      "file": "src/modules/ai/services/workbenchService.ts",
+      "target": "src/modules/alerts/services/alertCorrelationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "alerts",
+      "file": "src/modules/ai/services/workbenchService.ts",
+      "target": "src/modules/alerts/services/alertCrudService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "auth",
+      "file": "src/modules/ai/services/agents/databaseAdminAgent.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "change-management",
+      "file": "src/modules/ai/services/rca/rootCauseAnalysisService/rcaAnalyzer.ts",
+      "target": "src/modules/change-management/services/changeService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "containers",
+      "file": "src/modules/ai/services/agents/agentTools/dockerTools.ts",
+      "target": "src/modules/containers/services/dockerService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "database",
+      "file": "src/modules/ai/services/agents/databaseAdminAgent.ts",
+      "target": "src/modules/database/services/dbskiterService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "dc",
+      "file": "src/modules/ai/services/workbenchService.ts",
+      "target": "src/modules/dc/services/reportCache.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "dc",
+      "file": "src/modules/ai/services/workbenchService.ts",
+      "target": "src/modules/dc/services/resourceStatsService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "kubernetes",
+      "file": "src/modules/ai/services/agents/agentTools/k8sTools.ts",
+      "target": "src/modules/kubernetes/services/kubernetesService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "linkage",
+      "file": "src/modules/ai/services/workbenchService.ts",
+      "target": "src/modules/linkage/services/linkageService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "mcp",
+      "file": "src/modules/ai/services/agents/agentMcpAdapter.ts",
+      "target": "src/modules/mcp/services/toolRegistry.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "mcp",
+      "file": "src/modules/ai/services/agents/agentMcpAdapter.ts",
+      "target": "src/modules/mcp/services/types.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "monitor",
+      "file": "src/modules/ai/services/rca/rootCauseAnalysisService/rcaAnalyzer.ts",
+      "target": "src/modules/monitor/services/logEvidenceService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "network",
+      "file": "src/modules/ai/services/rca/rootCauseAnalysisService/rcaAnalyzer.ts",
+      "target": "src/modules/network/services/topologyService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "servers",
+      "file": "src/modules/ai/services/agents/agentTools/systemTools.ts",
+      "target": "src/modules/servers/services/serverInfoCollector.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "servers",
+      "file": "src/modules/ai/services/agents/agentTools/systemTools.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "servers",
+      "file": "src/modules/ai/services/agents/inspectionAgent.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "servers",
+      "file": "src/modules/ai/services/agents/safeCommandBuilder.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "servers",
+      "file": "src/modules/ai/services/agents/serverCommandAgent.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "ai",
+      "to": "workflow",
+      "file": "src/modules/ai/services/remediation/executionStep.ts",
+      "target": "src/modules/workflow/services/workflowExecutor/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "ai",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/alertAutoAnalyzer/analysisEngine.ts",
+      "target": "src/modules/ai/services/llm/llmService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/alertAutoAnalyzer/analysisEngine.ts",
+      "target": "src/modules/ai/services/remediation/aiRemediationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/alertAutoResponse/diagnosis/snmpDiagnosisEngine.ts",
+      "target": "src/modules/ai/services/llm/llmService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/alertAutoResponse/diagnosis/sshDiagnosisEngine.ts",
+      "target": "src/modules/ai/services/llm/llmService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/alertCrudService.ts",
+      "target": "src/modules/ai/services/rca/rootCauseAnalysisService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/alertProcessingPipeline.ts",
+      "target": "src/modules/ai/services/rca/rootCauseAnalysisService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/AlertProcessor.ts",
+      "target": "src/modules/ai/services/KnowledgeEngine.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/alertService.ts",
+      "target": "src/modules/ai/services/llm/llmService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "ai",
+      "file": "src/modules/alerts/services/alertService.ts",
+      "target": "src/modules/ai/services/rca/rootCauseAnalysisService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "audit",
+      "file": "src/modules/alerts/services/webhookService.ts",
+      "target": "src/modules/audit/services/auditService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auth",
+      "file": "src/modules/alerts/services/alertAutoAnalyzer/deviceResolver.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auth",
+      "file": "src/modules/alerts/services/alertAutoResponse/adaptive/deviceProfiler.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auth",
+      "file": "src/modules/alerts/services/alertAutoResponse/diagnosis/probeExecutor.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auth",
+      "file": "src/modules/alerts/services/alertAutoResponse/remediation/remediationExecutor.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auth",
+      "file": "src/modules/alerts/services/alertAutoResponse/remediation/verificationGates.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auth",
+      "file": "src/modules/alerts/services/alertNotificationService.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auth",
+      "file": "src/modules/alerts/services/alertService.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auto",
+      "file": "src/modules/alerts/services/alertAutoAnalyzer/analysisEngine.ts",
+      "target": "src/modules/auto/services/remediationService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "auto",
+      "file": "src/modules/alerts/services/AlertProcessor.ts",
+      "target": "src/modules/auto/services/remediationService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "cipipe",
+      "file": "src/modules/alerts/services/incidentEvidenceService.ts",
+      "target": "src/modules/cipipe/services/cipipeClient.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "cipipe",
+      "file": "src/modules/alerts/services/webhookService.ts",
+      "target": "src/modules/cipipe/services/cipipeClient.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "monitor",
+      "file": "src/modules/alerts/services/incidentEvidenceService.ts",
+      "target": "src/modules/monitor/services/logEvidenceService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "network",
+      "file": "src/modules/alerts/services/alertCorrelationService.ts",
+      "target": "src/modules/network/services/networkDeviceService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "notification",
+      "file": "src/modules/alerts/services/alertAutoResponse/notification/smartNotifier.ts",
+      "target": "src/modules/notification/services/notificationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "notification",
+      "file": "src/modules/alerts/services/alertCrudService.ts",
+      "target": "src/modules/notification/services/notificationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "notification",
+      "file": "src/modules/alerts/services/webhookService.ts",
+      "target": "src/modules/notification/services/notificationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "servers",
+      "file": "src/modules/alerts/services/alertCorrelationService.ts",
+      "target": "src/modules/servers/services/serverCrudService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "alerts",
+      "to": "workflow",
+      "file": "src/modules/alerts/services/alertWorkflowMappingService.ts",
+      "target": "src/modules/workflow/services/workflowExecutor/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "alerts",
+      "status": "legacy"
+    },
+    {
+      "from": "auto",
+      "to": "ai",
+      "file": "src/modules/auto/services/remediation/remediationActions.ts",
+      "target": "src/modules/ai/services/rca/rootCauseAnalysisService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "auto",
+      "status": "legacy"
+    },
+    {
+      "from": "auto",
+      "to": "containers",
+      "file": "src/modules/auto/services/autoScaleService.ts",
+      "target": "src/modules/containers/services/dockerService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "auto",
+      "status": "legacy"
+    },
+    {
+      "from": "auto",
+      "to": "containers",
+      "file": "src/modules/auto/services/autoScaleService.ts",
+      "target": "src/modules/containers/services/vmManagement/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "auto",
+      "status": "legacy"
+    },
+    {
+      "from": "auto",
+      "to": "kubernetes",
+      "file": "src/modules/auto/services/autoScaleService.ts",
+      "target": "src/modules/kubernetes/services/kubernetesService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "auto",
+      "status": "legacy"
+    },
+    {
+      "from": "auto",
+      "to": "notification",
+      "file": "src/modules/auto/services/remediationService/executionOrchestration.ts",
+      "target": "src/modules/notification/services/notificationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "auto",
+      "status": "legacy"
+    },
+    {
+      "from": "auto",
+      "to": "servers",
+      "file": "src/modules/auto/services/remediation/remediationActions.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "auto",
+      "status": "legacy"
+    },
+    {
+      "from": "auto",
+      "to": "workflow",
+      "file": "src/modules/auto/services/remediationService/executionOrchestration.ts",
+      "target": "src/modules/workflow/services/workflowExecutor/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "auto",
+      "status": "legacy"
+    },
+    {
+      "from": "auto",
+      "to": "workflow",
+      "file": "src/modules/auto/services/remediationService/verificationRollback.ts",
+      "target": "src/modules/workflow/services/workflowExecutor/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "auto",
+      "status": "legacy"
+    },
+    {
+      "from": "backup",
+      "to": "infra",
+      "file": "src/modules/backup/services/backupOperations.ts",
+      "target": "src/modules/infra/services/restartService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "backup",
+      "status": "legacy"
+    },
+    {
+      "from": "backup",
+      "to": "infra",
+      "file": "src/modules/backup/services/backupStorage.ts",
+      "target": "src/modules/infra/services/restartService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "backup",
+      "status": "legacy"
+    },
+    {
+      "from": "backup",
+      "to": "infra",
+      "file": "src/modules/backup/services/index.ts",
+      "target": "src/modules/infra/services/restartService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "backup",
+      "status": "legacy"
+    },
+    {
+      "from": "change-management",
+      "to": "workflow",
+      "file": "src/modules/change-management/services/approvalService.ts",
+      "target": "src/modules/workflow/services/workflowExecutor/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "change-management",
+      "status": "legacy"
+    },
+    {
+      "from": "cmdb-sync",
+      "to": "auth",
+      "file": "src/modules/cmdb-sync/services/cmdbQueryProvider.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "cmdb-sync",
+      "status": "legacy"
+    },
+    {
+      "from": "cmdb-sync",
+      "to": "auth",
+      "file": "src/modules/cmdb-sync/services/itopClient.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "cmdb-sync",
+      "status": "legacy"
+    },
+    {
+      "from": "cmdb-sync",
+      "to": "auth",
+      "file": "src/modules/cmdb-sync/services/itopConfigService.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "cmdb-sync",
+      "status": "legacy"
+    },
+    {
+      "from": "config-management",
+      "to": "auth",
+      "file": "src/modules/config-management/services/configBackupService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "config-management",
+      "status": "legacy"
+    },
+    {
+      "from": "config-management",
+      "to": "servers",
+      "file": "src/modules/config-management/services/configTemplateService.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "config-management",
+      "status": "legacy"
+    },
+    {
+      "from": "containers",
+      "to": "auth",
+      "file": "src/modules/containers/services/registryService.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "containers",
+      "status": "legacy"
+    },
+    {
+      "from": "containers",
+      "to": "auth",
+      "file": "src/modules/containers/services/vmManagement/index.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "containers",
+      "status": "legacy"
+    },
+    {
+      "from": "containers",
+      "to": "auth",
+      "file": "src/modules/containers/services/vmManagement/vmManagementService/lifecycle.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "containers",
+      "status": "legacy"
+    },
+    {
+      "from": "containers",
+      "to": "auth",
+      "file": "src/modules/containers/services/vmManagement/vmManagementService/platformOps.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "containers",
+      "status": "legacy"
+    },
+    {
+      "from": "database",
+      "to": "auth",
+      "file": "src/modules/database/services/dbConnectionCrudService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "database",
+      "status": "legacy"
+    },
+    {
+      "from": "dc",
+      "to": "monitor",
+      "file": "src/modules/dc/services/zabbixDbMapService.ts",
+      "target": "src/modules/monitor/services/zabbixConnectionStore.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "dc",
+      "status": "legacy"
+    },
+    {
+      "from": "dc",
+      "to": "network",
+      "file": "src/modules/dc/services/dcPduSnmpService.ts",
+      "target": "src/modules/network/services/snmp/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "dc",
+      "status": "legacy"
+    },
+    {
+      "from": "infra",
+      "to": "workflow",
+      "file": "src/modules/infra/services/restartService.ts",
+      "target": "src/modules/workflow/services/schedulerService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "infra",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "alerts",
+      "file": "src/modules/monitor/services/healthService.ts",
+      "target": "src/modules/alerts/services/alertService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "auth",
+      "file": "src/modules/monitor/services/elasticsearchConnectionStore.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "auth",
+      "file": "src/modules/monitor/services/zabbixConnectionStore.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "backup",
+      "file": "src/modules/monitor/services/healthService.ts",
+      "target": "src/modules/backup/services/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "backup",
+      "file": "src/modules/monitor/services/selfMonitorService/checks.ts",
+      "target": "src/modules/backup/services/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "cipipe",
+      "file": "src/modules/monitor/services/billingService.ts",
+      "target": "src/modules/cipipe/services/cipipeClient.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "cipipe",
+      "file": "src/modules/monitor/services/hostCoverageService.ts",
+      "target": "src/modules/cipipe/services/cipipeClient.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "containers",
+      "file": "src/modules/monitor/services/costAnalysisService.ts",
+      "target": "src/modules/containers/services/dockerService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "scripts",
+      "file": "src/modules/monitor/services/zabbixAgentDirectCollector.ts",
+      "target": "src/modules/scripts/services/commandDispatcher.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "scripts",
+      "file": "src/modules/monitor/services/zabbixMetricCollector.ts",
+      "target": "src/modules/scripts/services/commandDispatcher.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "servers",
+      "file": "src/modules/monitor/services/zabbixComplianceService.ts",
+      "target": "src/modules/servers/services/sshService/sshTypes.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "workflow",
+      "file": "src/modules/monitor/services/healthService.ts",
+      "target": "src/modules/workflow/services/queueService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "workflow",
+      "file": "src/modules/monitor/services/healthService.ts",
+      "target": "src/modules/workflow/services/schedulerService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "monitor",
+      "to": "workflow",
+      "file": "src/modules/monitor/services/selfMonitorService/checks.ts",
+      "target": "src/modules/workflow/services/schedulerService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "monitor",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "ai",
+      "file": "src/modules/network/services/networkCommandGenerator.ts",
+      "target": "src/modules/ai/services/knowledge/qanythingService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "ai",
+      "file": "src/modules/network/services/networkCommandGenerator.ts",
+      "target": "src/modules/ai/services/llm/llmService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "auth",
+      "file": "src/modules/network/services/lldpDiscoveryService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "auth",
+      "file": "src/modules/network/services/networkDeviceService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "auth",
+      "file": "src/modules/network/services/networkDiscovery/jobManager.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "auth",
+      "file": "src/modules/network/services/networkInspectionService/inspectionOps.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "auth",
+      "file": "src/modules/network/services/snmp/snmpService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "auth",
+      "file": "src/modules/network/services/snmpCrudService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "auth",
+      "file": "src/modules/network/services/snmpPollingService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "network",
+      "to": "servers",
+      "file": "src/modules/network/services/topologyService.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "network",
+      "status": "legacy"
+    },
+    {
+      "from": "notification",
+      "to": "auth",
+      "file": "src/modules/notification/services/notificationService.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "notification",
+      "status": "legacy"
+    },
+    {
+      "from": "scripts",
+      "to": "ai",
+      "file": "src/modules/scripts/services/terminalAiService.ts",
+      "target": "src/modules/ai/services/llm/llmService/providerAdapters.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "scripts",
+      "status": "legacy"
+    },
+    {
+      "from": "scripts",
+      "to": "ai",
+      "file": "src/modules/scripts/services/terminalAiService.ts",
+      "target": "src/modules/ai/services/models/aiModelService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "scripts",
+      "status": "legacy"
+    },
+    {
+      "from": "scripts",
+      "to": "auth",
+      "file": "src/modules/scripts/services/terminalService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "scripts",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "ai",
+      "file": "src/modules/servers/services/sshService/sshComplianceService.ts",
+      "target": "src/modules/ai/services/llm/llmService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "auth",
+      "file": "src/modules/servers/services/serverCrudService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "auth",
+      "file": "src/modules/servers/services/serverImportService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "auth",
+      "file": "src/modules/servers/services/sshKeyCrudService.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "auth",
+      "file": "src/modules/servers/services/sshService/sshConnectionPool.ts",
+      "target": "src/modules/auth/services/encryptionService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "monitor",
+      "file": "src/modules/servers/services/serverInfoCollector.ts",
+      "target": "src/modules/monitor/services/zabbixAgentDirectCollector.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "monitor",
+      "file": "src/modules/servers/services/serverInfoCollector.ts",
+      "target": "src/modules/monitor/services/zabbixMetricCollector.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "monitor",
+      "file": "src/modules/servers/services/sshService/sshCommandExecutor.ts",
+      "target": "src/modules/monitor/services/zabbixAgentDirectCollector.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "monitor",
+      "file": "src/modules/servers/services/sshService/sshCommandExecutor.ts",
+      "target": "src/modules/monitor/services/zabbixMetricCollector.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "monitor",
+      "file": "src/modules/servers/services/sshService/sshComplianceService.ts",
+      "target": "src/modules/monitor/services/zabbixComplianceService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "scripts",
+      "file": "src/modules/servers/services/serverInfoCollector.ts",
+      "target": "src/modules/scripts/services/commandDispatcher.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "scripts",
+      "file": "src/modules/servers/services/sshService/sshComplianceService.ts",
+      "target": "src/modules/scripts/services/commandDispatcher.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "servers",
+      "to": "scripts",
+      "file": "src/modules/servers/services/sshService/sshTypes.ts",
+      "target": "src/modules/scripts/services/commandDispatcher.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "servers",
+      "status": "legacy"
+    },
+    {
+      "from": "settings",
+      "to": "alerts",
+      "file": "src/modules/settings/services/dataSourceRegistryService.ts",
+      "target": "src/modules/alerts/services/alertProviderConfigService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "settings",
+      "status": "legacy"
+    },
+    {
+      "from": "settings",
+      "to": "auth",
+      "file": "src/modules/settings/services/settingsCrudService.ts",
+      "target": "src/modules/auth/services/credentialService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "settings",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "ai",
+      "file": "src/modules/workflow/services/enhancedNodeExecutor/knowledgeNodeExecutor.ts",
+      "target": "src/modules/ai/services/KnowledgeEngine.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "ai",
+      "file": "src/modules/workflow/services/WorkflowEngine.ts",
+      "target": "src/modules/ai/services/providers/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "ai",
+      "file": "src/modules/workflow/services/workflowExecutor/basicNodeHandlers.ts",
+      "target": "src/modules/ai/services/agents/agentExecutor.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "ai",
+      "file": "src/modules/workflow/services/workflowExecutor/finalizeWorkflow.ts",
+      "target": "src/modules/ai/services/agents/agentExecutor.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "ai",
+      "file": "src/modules/workflow/services/workflowExecutor/reportSummary.ts",
+      "target": "src/modules/ai/services/llm/llmService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "audit",
+      "file": "src/modules/workflow/services/enhancedNodeExecutor/rollbackNodeExecutor.ts",
+      "target": "src/modules/audit/services/auditService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "audit",
+      "file": "src/modules/workflow/services/workflowExecutor/finalizeWorkflow.ts",
+      "target": "src/modules/audit/services/auditService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "monitor",
+      "file": "src/modules/workflow/services/workflowExecutor/finalizeWorkflow.ts",
+      "target": "src/modules/monitor/services/reportService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "notification",
+      "file": "src/modules/workflow/services/workflowExecutor/basicNodeHandlers.ts",
+      "target": "src/modules/notification/services/notificationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "notification",
+      "file": "src/modules/workflow/services/workflowExecutor/enhancedNodeHandlers.ts",
+      "target": "src/modules/notification/services/notificationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "notification",
+      "file": "src/modules/workflow/services/workflowExecutor/finalizeWorkflow.ts",
+      "target": "src/modules/notification/services/notificationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "notification",
+      "file": "src/modules/workflow/services/workflowProviderRegistry.ts",
+      "target": "src/modules/notification/services/notificationService.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "servers",
+      "file": "src/modules/workflow/services/enhancedNodeExecutor/rollbackNodeExecutor.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "servers",
+      "file": "src/modules/workflow/services/enhancedNodeExecutor/verificationNodeExecutor.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "servers",
+      "file": "src/modules/workflow/services/schedulerService.ts",
+      "target": "src/modules/servers/services/serverInfoCollector.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    },
+    {
+      "from": "workflow",
+      "to": "servers",
+      "file": "src/modules/workflow/services/workflowProviderRegistry.ts",
+      "target": "src/modules/servers/services/sshService/index.ts",
+      "reason": "存量跨模块 service 依赖（待评估）",
+      "owner": "workflow",
+      "status": "legacy"
+    }
+  ]
+}

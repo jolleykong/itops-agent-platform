@@ -14,6 +14,7 @@
     "check:arch": "node scripts/check-architecture.js",
     "check:arch:backend": "node scripts/check-architecture.js backend",
     "check:arch:frontend": "node scripts/check-architecture.js frontend",
+    "check:boundaries": "node scripts/check-module-boundaries.js",
     "check:deps": "npx depcruise --config .dependency-cruiser.json backend/src",
     "check:deps:graph": "npx depcruise --config .dependency-cruiser.json backend/src --output-type dot | dot -T svg > deps-graph.svg",
     "check:circular": "npx madge --circular --extensions ts backend/src",
