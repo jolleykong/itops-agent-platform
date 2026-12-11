@@ -170,6 +170,10 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
   const [levels, setLevels] = useState<CascadeLevel[]>([]);
   const [ciLoading, setCiLoading] = useState(false);
   const [ciErr, setCiErr] = useState('');
+  /** 组内成员内联展开（2026-12-11，多分支下钻的最小实现）：
+   *  在 DBCluster / Hypervisor / Server / StorageSystem 列里，成员行可单独展开下级，
+   *  兄弟成员互不覆盖 —— 解决 RAC/集群"展开一个、另一个消失"的缺节点问题。 */
+  const [inline, setInline] = useState<Record<string, { loading?: boolean; resp?: CiChainResp | null; error?: string }>>({});
 
   const totalU = rack.totalU || 42;
   const segments = useMemo(() => buildSegments(slots, totalU), [slots, totalU]);
@@ -183,7 +187,7 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
   useEffect(() => {
     if (!selected) { setLevels([]); setCiErr(''); return; }
     let cancelled = false;
-    setCiLoading(true); setCiErr(''); setLevels([]);
+    setCiLoading(true); setCiErr(''); setLevels([]); setInline({});
     api
       .get('/dc/ci-chain', {
         params: { deviceId: selected.deviceId || '', deviceType: selected.deviceType, deviceName: selected.deviceName },
@@ -227,6 +231,33 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
         ...prev.slice(0, levelIdx + 1).map((lv, i) => (i === levelIdx ? { ...lv, activeKey: key } : lv)),
         { key, resp: null, error: msg, node },
       ]);
+    }
+  };
+
+  /** 组内成员内联展开/收起：只影响本行下方的子列表，不动其他列与兄弟行。 */
+  const toggleInline = async (node: CiChainNode) => {
+    const key = `${node.class}:${node.name}`;
+    if (inline[key]) {
+      setInline(prev => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      return;
+    }
+    setInline(prev => ({ ...prev, [key]: { loading: true } }));
+    try {
+      const { data } = await api.get('/dc/ci-chain', {
+        params: { class: node.class, name: node.name },
+      });
+      const resp = unwrapCiResp(data);
+      setInline(prev => ({
+        ...prev,
+        [key]: resp ? { resp } : { error: '未找到对应 CI 对象' },
+      }));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'CI 关系查询失败';
+      setInline(prev => ({ ...prev, [key]: { error: msg } }));
     }
   };
 
@@ -416,6 +447,8 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
             hierarchy={chainFor(0)}
             levels={levels}
             onOpen={openNode}
+            inline={inline}
+            onInline={toggleInline}
             onBack={jumpBack}
             onCloseCol={() => setSelected(null)}
             scheme={scheme}
@@ -428,6 +461,8 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
               hierarchy={chainFor(i + 1)}
               levels={levels}
               onOpen={openNode}
+              inline={inline}
+              onInline={toggleInline}
               onBack={jumpBack}
               onCloseCol={() => setLevels(prev => prev.slice(0, i + 1))}
               scheme={scheme}
@@ -443,7 +478,7 @@ export default function RackFrontView({ rack, slots, unplaced = [], refreshedAt 
  *  2026-11-28 结构升级：每列分三段 —— ①自身信息卡（含元数据/详情占位）②上级链接区
  *  （网络落地视角的上级 ≠ 左侧列，如宿主/机柜/CDP 上联，是新的导航分支）③下级行。 */
 function CiColumn({
-  lv, idx, selectedInfo, hierarchy, levels, onOpen, onBack, onCloseCol, scheme,
+  lv, idx, selectedInfo, hierarchy, levels, onOpen, onBack, onCloseCol, inline, onInline, scheme,
 }: {
   lv: CascadeLevel;
   idx: number;
@@ -457,12 +492,18 @@ function CiColumn({
   /** 跳回左侧已有列：截断其后所有列 */
   onBack: (target: number) => void;
   onCloseCol: () => void;
+  /** 组内成员内联展开状态（多分支，兄弟互不覆盖） */
+  inline: Record<string, { loading?: boolean; resp?: CiChainResp | null; error?: string }>;
+  onInline: (node: CiChainNode) => void;
   scheme: DcScheme;
 }) {
   const [copied, setCopied] = useState(false);
   const [copiedChain, setCopiedChain] = useState(false);
   const resp = lv.resp;
   const visibleChildren = resp ? resp.children : [];
+  /** 组列（集群/宿主/服务器/存储）里的成员可内联展开下级，兄弟互不覆盖 */
+  const canInline = ['DBCluster', 'Hypervisor', 'Server', 'StorageSystem']
+    .includes(resp?.self?.class ?? '');
 
   /** 本列自身节点信息：第 0 列 = 选中设备；深层列 = resp.self（未返回时用点击节点占位） */
   const selfName = idx === 0 ? selectedInfo?.deviceName : resp?.self?.name ?? lv.node?.name;
@@ -652,14 +693,60 @@ function CiColumn({
             )}
             {visibleChildren.map((c, i) => {
               const key = `${c.class}:${c.name}`;
+              const st = inline[key];
               return (
-                <CiRow
-                  key={`c-${i}`}
-                  node={c}
-                  active={lv.activeKey === key}
-                  onClick={() => onOpen(idx, c)}
-                  scheme={scheme}
-                />
+                <div key={`c-${i}`}>
+                  <CiRow
+                    node={c}
+                    active={lv.activeKey === key}
+                    onClick={() => onOpen(idx, c)}
+                    inlineable={canInline}
+                    inlineOpen={!!st}
+                    onInline={() => onInline(c)}
+                    scheme={scheme}
+                  />
+                  {st && (
+                    <div
+                      className="mx-2 mb-1 ml-5 pl-2 border-l"
+                      style={{ borderColor: `rgba(${scheme.accentRgb},0.3)` }}
+                    >
+                      {st.loading && (
+                        <p className="text-[9px] py-0.5" style={{ color: scheme.modalTextMuted }}>查询下级…</p>
+                      )}
+                      {st.error && (
+                        <p className="text-[9px] py-0.5" style={{ color: scheme.danger }}>✕ {st.error}</p>
+                      )}
+                      {st.resp && st.resp.children.length === 0 && (
+                        <p className="text-[9px] py-0.5" style={{ color: scheme.modalTextMuted }}>无下级 CI 对象</p>
+                      )}
+                      {st.resp?.children.slice(0, 30).map((cc, j) => (
+                        <div key={`in-${j}`} className="flex items-center gap-1 py-0.5 min-w-0">
+                          <span
+                            className="text-[8px] px-1 py-0.5 rounded shrink-0"
+                            style={{
+                              background: `rgba(${scheme.accentRgb},0.08)`,
+                              border: `1px solid rgba(${scheme.accentRgb},0.2)`,
+                              color: scheme.accent,
+                            }}
+                          >
+                            {ciClassLabel[cc.class] || cc.class}
+                          </span>
+                          <span className="text-[10px] truncate min-w-0" style={{ color: scheme.text }} title={cc.name}>
+                            {cc.name}
+                          </span>
+                          <span className="ml-auto text-[8px] shrink-0" style={{ color: scheme.modalTextMuted }}>
+                            {cc.relation}
+                          </span>
+                        </div>
+                      ))}
+                      {st.resp && st.resp.children.length > 30 && (
+                        <p className="text-[9px] py-0.5" style={{ color: scheme.modalTextMuted }}>
+                          还有 {st.resp.children.length - 30} 个，点成员列继续展开
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
             {visibleChildren.length === 0 && !lv.loading && (
@@ -708,8 +795,18 @@ function ParentLinkRow({
   );
 }
 
-/** 级联列中的子层级行：点击向右展开其邻接关系 */
-function CiRow({ node, active, onClick, scheme }: { node: CiChainNode; active: boolean; onClick: () => void; scheme: DcScheme }) {
+/** 级联列中的子层级行：点击向右展开其邻接关系；组列成员可内联展开下级 */
+function CiRow({
+  node, active, onClick, inlineable, inlineOpen, onInline, scheme,
+}: {
+  node: CiChainNode;
+  active: boolean;
+  onClick: () => void;
+  inlineable?: boolean;
+  inlineOpen?: boolean;
+  onInline?: () => void;
+  scheme: DcScheme;
+}) {
   return (
     <div
       onClick={onClick}
@@ -731,6 +828,20 @@ function CiRow({ node, active, onClick, scheme }: { node: CiChainNode; active: b
         <p className="text-[11px] truncate leading-tight" style={{ color: scheme.text }} title={node.name}>{node.name}</p>
         <p className="text-[9px] truncate leading-tight" style={{ color: scheme.modalTextMuted }}>{node.relation}{node.ip ? ` · ${node.ip}` : ''}</p>
       </div>
+      {inlineable && onInline && (
+        <button
+          onClick={e => { e.stopPropagation(); onInline(); }}
+          className="text-[10px] w-4 h-4 rounded shrink-0 leading-none"
+          style={{
+            border: `1px solid rgba(${scheme.accentRgb},0.35)`,
+            color: scheme.accent,
+            background: inlineOpen ? `rgba(${scheme.accentRgb},0.15)` : 'transparent',
+          }}
+          title={inlineOpen ? '收起该成员的下级' : '内联展开该成员的下级（不覆盖其他成员）'}
+        >
+          {inlineOpen ? '−' : '＋'}
+        </button>
+      )}
     </div>
   );
 }
