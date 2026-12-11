@@ -93,6 +93,28 @@ export default function AlertCorrelationGroups() {
     enabled: !!selectedGroupId,
   });
 
+  // 确认组（open → confirmed）
+  const confirmGroup = useMutation({
+    mutationFn: (groupId: string) => api.post(`/alert-correlation/groups/${groupId}/confirm`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['alert-correlation-groups'] });
+      queryClient.invalidateQueries({ queryKey: ['alert-correlation-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['alert-correlation-group-detail'] });
+      toast.success('关联组已确认');
+    },
+  });
+
+  // 关闭组（→ closed）
+  const closeGroup = useMutation({
+    mutationFn: (groupId: string) => api.post(`/alert-correlation/groups/${groupId}/close`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['alert-correlation-groups'] });
+      queryClient.invalidateQueries({ queryKey: ['alert-correlation-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['alert-correlation-group-detail'] });
+      toast.success('关联组已关闭');
+    },
+  });
+
   // 解决组
   const resolveGroup = useMutation({
     mutationFn: (groupId: string) => api.post(`/alert-correlation/groups/${groupId}/resolve`, {}),
@@ -172,7 +194,7 @@ export default function AlertCorrelationGroups() {
         {/* 筛选 + 操作 */}
         <div className="flex items-center justify-between">
           <div className="flex gap-2">
-            {['all', 'open', 'resolved'].map((status) => (
+            {['all', 'open', 'confirmed', 'resolved', 'closed'].map((status) => (
               <button
                 key={status}
                 onClick={() => setStatusFilter(status)}
@@ -183,7 +205,7 @@ export default function AlertCorrelationGroups() {
                     : 'text-text-secondary hover:text-text-primary border border-transparent',
                 )}
               >
-                {status === 'all' ? '全部' : status === 'open' ? '待处理' : '已解决'}
+                {status === 'all' ? '全部' : statusLabels[status] || status}
               </button>
             ))}
           </div>
@@ -272,7 +294,7 @@ export default function AlertCorrelationGroups() {
                               : 'bg-emerald-500/10 text-emerald-400',
                           )}
                         >
-                          {group.status === 'open' ? '待处理' : '已解决'}
+                          {statusLabels[group.status] || group.status}
                         </span>
                         {group.auto_detected === 1 && (
                           <span className="text-xs text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-full">
@@ -415,11 +437,29 @@ export default function AlertCorrelationGroups() {
             <div className="flex items-center justify-end gap-2 mt-6 pt-4 border-t border-border">
               {groupDetail.group?.status === 'open' && (
                 <button
+                  onClick={() => confirmGroup.mutate(groupDetail.group.id)}
+                  className="px-4 py-2 bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 rounded-lg hover:bg-yellow-500/20 transition-all text-sm flex items-center gap-2"
+                >
+                  <_Shield className="w-4 h-4" />
+                  确认事件
+                </button>
+              )}
+              {(groupDetail.group?.status === 'open' || groupDetail.group?.status === 'confirmed') && (
+                <button
                   onClick={() => resolveGroup.mutate(groupDetail.group.id)}
                   className="px-4 py-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg hover:bg-emerald-500/20 transition-all text-sm flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   标记已解决
+                </button>
+              )}
+              {groupDetail.group?.status === 'resolved' && (
+                <button
+                  onClick={() => closeGroup.mutate(groupDetail.group.id)}
+                  className="px-4 py-2 bg-slate-500/10 border border-slate-500/30 text-slate-400 rounded-lg hover:bg-slate-500/20 transition-all text-sm flex items-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  关闭事件
                 </button>
               )}
               <button

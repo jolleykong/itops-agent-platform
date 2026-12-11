@@ -481,6 +481,20 @@ class AlertCorrelationService {
   }
 
   /**
+   * 确认关联组（open → confirmed）
+   */
+  confirmGroup(groupId: string, rootCause?: string): void {
+    alertRepository.correlations.confirmGroup(groupId, rootCause);
+  }
+
+  /**
+   * 关闭关联组（→ closed）
+   */
+  closeGroup(groupId: string): void {
+    alertRepository.correlations.closeGroup(groupId);
+  }
+
+  /**
    * 删除关联组
    */
   deleteGroup(groupId: string): void {

@@ -224,6 +224,30 @@ export const correlationsRepo = {
   },
 
   /**
+   * 确认关联分组（事件状态机：open → confirmed）
+   */
+  confirmGroup(groupId: string, rootCause?: string | null): void {
+    db.prepare(`
+      UPDATE alert_correlation_groups
+      SET status = 'confirmed', root_cause = COALESCE(?, root_cause), updated_at = datetime('now','localtime')
+      WHERE id = ? AND status IN ('open', 'confirmed')
+    `).run(rootCause || null, groupId);
+  },
+
+  /**
+   * 关闭关联分组（事件状态机：confirmed/resolved → closed）
+   */
+  closeGroup(groupId: string): void {
+    db.prepare(`
+      UPDATE alert_correlation_groups
+      SET status = 'closed',
+          resolved_at = COALESCE(resolved_at, datetime('now','localtime')),
+          updated_at = datetime('now','localtime')
+      WHERE id = ?
+    `).run(groupId);
+  },
+
+  /**
    * 删除关联分组（同时删成员）
    * 对应：alertCorrelationService.deleteGroup
    */

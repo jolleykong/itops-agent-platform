@@ -85,6 +85,29 @@ router.post('/alert-correlation/groups/:id/resolve', (req: Request, res: Respons
   }
 });
 
+// 确认关联组（open → confirmed）
+router.post('/alert-correlation/groups/:id/confirm', (req: Request, res: Response) => {
+  try {
+    const { root_cause } = req.body;
+    alertCorrelationService.confirmGroup(req.params.id, root_cause);
+    res.json({ success: true });
+  } catch (err: unknown) {
+    logger.error('Failed to confirm correlation group:', err);
+    res.status(500).json({ success: false, error: getErrorMessage(err) });
+  }
+});
+
+// 关闭关联组（→ closed）
+router.post('/alert-correlation/groups/:id/close', (req: Request, res: Response) => {
+  try {
+    alertCorrelationService.closeGroup(req.params.id);
+    res.json({ success: true });
+  } catch (err: unknown) {
+    logger.error('Failed to close correlation group:', err);
+    res.status(500).json({ success: false, error: getErrorMessage(err) });
+  }
+});
+
 // 删除关联组
 router.delete('/alert-correlation/groups/:id', requireRole('admin'), (req: Request, res: Response) => {
   try {
