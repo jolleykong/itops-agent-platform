@@ -15,6 +15,7 @@ import { CreateTemplateModal, type CreateTemplateFormState } from './reports/Cre
 import { GenerateReportModal } from './reports/GenerateReportModal';
 import { ViewReportModal } from './reports/ViewReportModal';
 import { AnalyticsTab } from './reports/AnalyticsTab';
+import HostCoverageCard from './reports/HostCoverageCard';
 
 const TYPE_LABELS: Record<string, string> = {
   incident: '故障报告',
@@ -209,6 +210,8 @@ export default function Reports() {
             </button>
           )}
         </div>
+
+        <HostCoverageCard />
 
         <div className="flex gap-2 border-b border-border">
           {TABS.map((tab) => (

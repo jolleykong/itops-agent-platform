@@ -3,7 +3,10 @@ import { Router } from 'express';
 import { reportService } from '../services/reportService';
 import { requireRole } from '../../../middleware/auth';
 import { getErrorMessage } from '../../../utils/errorHelpers';
+import { logger } from '../../../utils/logger';
 import { dashboardCrudService } from '../services/dashboardCrudService';
+import { buildHostCoverage } from '../services/hostCoverageService';
+import { userRepository } from '../../../repositories';
 
 const router = Router();
 
@@ -100,6 +103,32 @@ router.get('/analytics', (_req: Request, res: Response) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, message: (error as Error).message });
+  }
+});
+
+// ── Zabbix 主机 ↔ CI 覆盖率（只读观察口径，2026-12-11） ──
+router.get('/host-coverage', async (req: Request, res: Response) => {
+  try {
+    const force = req.query.refresh === '1' || req.query.refresh === 'true';
+    let org = typeof req.query.org === 'string' ? req.query.org.trim() : '';
+    if (!org || org.toUpperCase() === 'ALL') org = '';
+    const uid = (req as Request & { user?: { id: string } }).user?.id;
+    if (uid) {
+      const scope = userRepository.getScope(uid);
+      if (!scope.isPlatformAdmin && scope.orgIds.length > 0) {
+        if (org && !scope.orgIds.includes(org)) {
+          return res.status(403).json({ success: false, message: '无权访问该组织' });
+        }
+        if (!org && scope.orgIds.length === 1) {
+          org = scope.orgIds[0];
+        }
+      }
+    }
+    const data = await buildHostCoverage(org || undefined, { force });
+    res.json({ success: true, data });
+  } catch (error: unknown) {
+    logger.error('Failed to build host coverage:', error);
+    res.status(500).json({ success: false, message: getErrorMessage(error) });
   }
 });
 
