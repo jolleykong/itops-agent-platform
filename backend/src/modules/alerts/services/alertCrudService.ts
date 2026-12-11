@@ -496,6 +496,13 @@ export const alertCrudService = {
   },
 
   /**
+   * 告警贴 CI：写入 ci_id / org_id（2026-12-11）
+   */
+  updateAlertScope(id: string, ciId: string, orgId: string): void {
+    alertRepository.updateScope(id, ciId, orgId);
+  },
+
+  /**
    * Webhook 自动解决：通过外部 ID（用于 Prometheus / 腾讯云 / Zabbix auto-resolve 事件）
    * 返回解决的告警行数
    */

@@ -149,6 +149,17 @@ export function updateStatus(id: string, status: 'new' | 'acknowledged' | 'resol
 }
 
 /**
+ * 更新告警的 CI / 组织归属（2026-12-11）
+ *
+ * 由 webhook 解析 Zabbix hostid → cipipe source_object 后调用；
+ * 解析不到就不调用，保持两列为空，不猜。
+ */
+export function updateScope(id: string, ciId: string, orgId: string): void {
+  db.prepare(`UPDATE alerts SET ci_id = ?, org_id = ?, updated_at = datetime('now','localtime') WHERE id = ?`)
+    .run(ciId || null, orgId || null, id);
+}
+
+/**
  * 刷新告警内容（持续异常时保持最新信息，2026-11-18 自监控用）
  */
 export function updateContent(id: string, content: string): void {

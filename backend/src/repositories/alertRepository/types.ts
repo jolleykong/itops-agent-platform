@@ -16,6 +16,9 @@ export interface AlertRecord {
   status: string;
   source: string;
   metadata?: string;
+  /** 告警贴 CI（2026-12-11）：由 Zabbix hostid → cipipe source_object 解析 */
+  ci_id?: string | null;
+  org_id?: string | null;
   related_task_id?: string | null;
   created_at: string;
   updated_at?: string;

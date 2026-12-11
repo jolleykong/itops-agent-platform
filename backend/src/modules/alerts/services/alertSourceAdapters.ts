@@ -179,6 +179,8 @@ export function adaptZabbix(payload: unknown): AlertAdapterResult {
     const host =
       (hostObj?.NAME as string) || (body.host as string) || ((eventObj?.host as unknown as WebhookBody)?.name as string) || flat('HOST.NAME') || 'Unknown';
     const hostIp = (hostObj?.IP as string) || (body.host_ip as string) || flat('HOST.IP') || '';
+    // Zabbix hostid：事件贴 CI 的唯一判据（cipipe source_object.object_key）
+    const hostId = (hostObj?.ID as string) || (body.hostid as string) || flat('HOST.ID') || '';
     const rawSeverity =
       (triggerObj?.SEVERITY as string) ||
       (triggerObj?.PRIORITY as string | number) ||
@@ -220,6 +222,7 @@ export function adaptZabbix(payload: unknown): AlertAdapterResult {
         zabbix_external_id: eventId ? `zabbix-${eventId}` : undefined,
         zabbix_host: host,
         zabbix_host_ip: hostIp,
+        zabbix_hostid: hostId || undefined,
         zabbix_trigger_id: triggerId,
         zabbix_event_id: eventId,
         zabbix_item: item,

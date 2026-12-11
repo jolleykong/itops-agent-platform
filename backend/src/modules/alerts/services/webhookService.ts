@@ -11,6 +11,7 @@ import { alertService } from './alertService';
 import { alertProcessor } from './AlertProcessor';
 import { alertDeviceResolver } from './alertDeviceResolver';
 import { alertCrudService } from './alertCrudService';
+import { resolveCipipeSourceObject } from '../../cipipe/services/cipipeClient';
 import type { AlertAdapterResult, NormalizedAlert } from './alertSourceAdapters';
 
 // ============================================================================
@@ -270,6 +271,21 @@ class WebhookService {
         // ── RCA ──
         if (severity === 'critical' || severity === 'high') {
           alertService.processDatabaseAlert(id);
+        }
+
+        // ── 告警贴 CI（2026-12-11）：Zabbix hostid → cipipe source_object ──
+        try {
+          const hostid = String((alert.metadata as Record<string, unknown> | undefined)?.zabbix_hostid || '');
+          if (hostid) {
+            const r = await resolveCipipeSourceObject('zabbix', hostid);
+            if (r.ok && r.data?.found && r.data.ci) {
+              alertCrudService.updateAlertScope(id, String(r.data.ci.id), r.data.ci.org_id || '');
+            } else if (!r.ok) {
+              logger.warn(`[Webhook] 告警 ${id} 贴 CI 失败: ${r.error}`);
+            }
+          }
+        } catch (error) {
+          logger.warn(`[Webhook] 告警贴 CI 异常: ${error instanceof Error ? error.message : error}`);
         }
 
         // ── 设备关联 ──

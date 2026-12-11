@@ -137,6 +137,7 @@ import v069CmdbSyncLogTimestampDatetime from './v069_cmdb_sync_log_timestamp_dat
 import v070UserScope from './v070_user_scope';
 import v071CipipeDatasource from './v071_cipipe_datasource';
 import v072DcReportCache from './v072_dc_report_cache';
+import v073AlertCiScope from './v073_alert_ci_scope';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -415,6 +416,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v071CipipeDatasource,
   // v072: 资源工作台 / CMDB 看板持久化缓存
   v072DcReportCache,
+  // v073: 告警贴 CI（ci_id/org_id）
+  v073AlertCiScope,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {

@@ -15,6 +15,22 @@ export interface CipipeResult<T = unknown> {
   error?: string;
 }
 
+export interface CipipeSourceCi {
+  id: number;
+  type: string;
+  name: string;
+  org_id: string;
+  lifecycle: string;
+}
+
+/** 按采集源对象解析 CI（source_object 唯一判据，不猜 IP/名字） */
+export async function resolveCipipeSourceObject(
+  source: string,
+  key: string,
+): Promise<CipipeResult<{ found: boolean; ci?: CipipeSourceCi; source?: string; key?: string }>> {
+  return cipipeGet('/resolve', { source, key });
+}
+
 export async function cipipeGet<T = unknown>(
   path: string,
   params?: Record<string, unknown>,
