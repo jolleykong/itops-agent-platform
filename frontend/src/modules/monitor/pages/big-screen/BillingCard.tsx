@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Empty, Progress, Spin, Statistic, Tag } from 'antd';
-import { Wallet } from 'lucide-react';
+import { ChevronDown, ChevronRight, Wallet } from 'lucide-react';
 import api from '../../../../lib/api';
 import { useDataScope } from '../../../../shared/contexts/DataScopeContext';
 
@@ -12,21 +13,43 @@ interface BillingGapTop {
   org_id: string;
 }
 
+interface BillingCurrencyTotal {
+  currency: string;
+  amount: string;
+  rows: number;
+}
+
+interface BillingCoverageBucket {
+  key: string;
+  amount: string;
+  rows: number;
+  percent: number;
+}
+
 interface BillingData {
   available: boolean;
   reason: string | null;
   generatedAt: string;
   cached: boolean;
   scope: { mode: 'all' | 'org'; orgId?: string };
+  endpoint: 'v2' | 'legacy';
   from: string | null;
   to: string | null;
   org: string | null;
   rows: number;
   amount: string;
   currency: string;
+  currencies: BillingCurrencyTotal[];
   by_org: Array<Record<string, unknown>>;
   by_product: Array<Record<string, unknown>>;
   by_date: Array<Record<string, unknown>>;
+  coverage: {
+    available: boolean;
+    reason: string | null;
+    totalAmount: string;
+    currency: string;
+    buckets: BillingCoverageBucket[];
+  };
   gaps: {
     available: boolean;
     reason: string | null;
@@ -38,10 +61,37 @@ interface BillingData {
   warnings: string[];
 }
 
+interface BillingFactsData {
+  available: boolean;
+  reason: string | null;
+  endpoint: 'v2' | 'legacy';
+  product_code: string;
+  total: number;
+  truncated: boolean;
+  items: Array<{
+    resource_id: string;
+    product_code: string;
+    product_name: string;
+    amount: string;
+    rows: number;
+    period_from: string;
+    period_to: string;
+  }>;
+}
+
+const COVERAGE_LABELS: Record<string, { label: string; color: string }> = {
+  mapped: { label: '已建档资产', color: '#22c55e' },
+  asset_uncollected: { label: '未建档资产', color: '#f59e0b' },
+  service: { label: '服务类', color: '#3b82f6' },
+  no_resource: { label: '无资源实例', color: '#94a3b8' },
+  unmatched: { label: '未匹配', color: '#ef4444' },
+};
+
 function money(value: unknown, currency = 'CNY'): string {
   const n = Number(value);
   if (!Number.isFinite(n)) return '—';
-  return `${currency === 'CNY' ? '¥' : `${currency} `}${n.toLocaleString('zh-CN', {
+  const prefix = currency === 'CNY' ? '¥' : `${currency} `;
+  return `${prefix}${n.toLocaleString('zh-CN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -53,12 +103,30 @@ function text(value: unknown, fallback = ''): string {
 
 export default function BillingCard() {
   const { orgId } = useDataScope();
+  const [selectedProduct, setSelectedProduct] = useState<string | null>(null);
+
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['billing', orgId || 'all'],
     queryFn: () =>
       api
         .get('/reports/billing', { params: orgId ? { org: orgId } : undefined })
         .then((r) => r.data as BillingData),
+    staleTime: 60_000,
+  });
+
+  const { data: facts, isFetching: factsLoading } = useQuery({
+    queryKey: ['billing-facts', orgId || 'all', selectedProduct],
+    queryFn: () =>
+      api
+        .get('/reports/billing/facts', {
+          params: {
+            product_code: selectedProduct,
+            limit: 20,
+            ...(orgId ? { org: orgId } : {}),
+          },
+        })
+        .then((r) => r.data as BillingFactsData),
+    enabled: !!selectedProduct,
     staleTime: 60_000,
   });
 
@@ -110,7 +178,7 @@ export default function BillingCard() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <Wallet className="w-4 h-4 text-blue-500" />
           <Statistic
@@ -121,26 +189,104 @@ export default function BillingCard() {
             valueStyle={{ fontSize: 20 }}
           />
         </div>
-        <div className="text-xs text-text-secondary text-right">
+        <div className="text-xs text-text-secondary text-right space-y-1">
+          <div className="flex items-center gap-1 justify-end">
+            <Tag color={data.scope.mode === 'org' ? 'blue' : 'purple'}>
+              {data.scope.mode === 'org' ? '本组织' : 'ALL（管理视角）'}
+            </Tag>
+            {data.cached && <span className="text-text-tertiary">缓存</span>}
+          </div>
           <div>{data.rows} 行 · {currency}</div>
           <div>{data.from || '—'} ~ {data.to || '—'}</div>
-          {data.cached && <div className="text-text-tertiary">5 分钟缓存</div>}
         </div>
       </div>
 
+      {data.currencies.length > 1 && (
+        <div className="flex flex-wrap gap-1.5">
+          {data.currencies.map((c) => (
+            <Tag key={c.currency}>{c.currency}：{money(c.amount, c.currency)}</Tag>
+          ))}
+        </div>
+      )}
+
       <div>
-        <div className="text-xs font-medium text-text-primary mb-1">Top 产品（前 5）</div>
+        <div className="text-xs font-medium text-text-primary mb-1">资产关联度</div>
+        {!data.coverage.available ? (
+          <p className="text-[11px] text-text-tertiary">{data.coverage.reason || 'cipipe 未返回关联度统计'}</p>
+        ) : (
+          <div className="space-y-1">
+            {data.coverage.buckets.map((b) => {
+              const meta = COVERAGE_LABELS[b.key] || { label: b.key, color: '#94a3b8' };
+              return (
+                <div key={b.key}>
+                  <div className="flex justify-between text-[11px] text-text-secondary">
+                    <span>{meta.label}</span>
+                    <span>{money(b.amount, data.coverage.currency)} · {b.percent}%</span>
+                  </div>
+                  <Progress
+                    percent={Math.min(100, b.percent)}
+                    showInfo={false}
+                    size="small"
+                    strokeColor={meta.color}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div className="text-xs font-medium text-text-primary mb-1">
+          Top 产品（前 5）<span className="text-[10px] text-text-tertiary ml-1">点击查看 Top 资源</span>
+        </div>
         <div className="space-y-1.5">
           {products.map((p) => {
+            const code = text(p.product_code, text(p.product_name, ''));
             const name = text(p.product_name, text(p.product_code, '未知产品'));
             const amount = Number(p.amount ?? 0);
+            const expanded = selectedProduct === code;
             return (
-              <div key={text(p.product_code, name)}>
-                <div className="flex justify-between text-[11px] text-text-secondary">
-                  <span className="truncate mr-2">{name}</span>
-                  <span className="whitespace-nowrap">{money(amount, currency)}</span>
-                </div>
-                <Progress percent={Math.round((amount / maxProduct) * 100)} showInfo={false} size="small" />
+              <div key={code || name}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProduct(expanded ? null : code)}
+                  className="w-full text-left"
+                >
+                  <div className="flex justify-between text-[11px] text-text-secondary">
+                    <span className="truncate mr-2 flex items-center gap-1">
+                      {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                      {name}
+                    </span>
+                    <span className="whitespace-nowrap">{money(amount, currency)}</span>
+                  </div>
+                  <Progress percent={Math.round((amount / maxProduct) * 100)} showInfo={false} size="small" />
+                </button>
+                {expanded && (
+                  <div className="ml-4 mt-1 mb-2 border-l border-border/60 pl-2">
+                    {factsLoading ? (
+                      <Spin size="small" />
+                    ) : !facts?.available ? (
+                      <p className="text-[11px] text-text-tertiary">{facts?.reason || '明细未取到'}</p>
+                    ) : facts.items.length === 0 ? (
+                      <p className="text-[11px] text-text-tertiary">该产品没有资源明细</p>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {facts.items.map((f) => (
+                          <div key={f.resource_id} className="flex justify-between gap-2 text-[11px]">
+                            <span className="text-text-secondary truncate font-mono" title={f.resource_id}>
+                              {f.resource_id || '无资源 ID'}
+                            </span>
+                            <span className="text-text-primary whitespace-nowrap">{money(f.amount, currency)}</span>
+                          </div>
+                        ))}
+                        {facts.truncated && (
+                          <p className="text-[10px] text-text-tertiary">仅基于前 1000 条明细，可能不完整</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

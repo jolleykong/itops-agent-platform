@@ -13,6 +13,13 @@ export interface CipipeResult<T = unknown> {
   ok: boolean;
   data?: T;
   error?: string;
+  /** HTTP 状态码（有响应时）；用于区分「端点不存在」和「权限拒绝」 */
+  status?: number;
+}
+
+export interface CipipeBillingCallResult<T = unknown> extends CipipeResult<T> {
+  /** 实际命中的端点：v2=/api/v1/billing/*，legacy=/api/v1/cmdb/billing/* */
+  endpoint?: 'v2' | 'legacy';
 }
 
 export interface CipipeSourceCi {
@@ -35,21 +42,42 @@ export async function cipipeGet<T = unknown>(
   path: string,
   params?: Record<string, unknown>,
 ): Promise<CipipeResult<T>> {
+  return cipipeRequest<T>(`/cmdb${path}`, params);
+}
+
+/** cipipe 根路径 /api/v1/*（账单新契约用），不拼 /cmdb 前缀 */
+export async function cipipeRootGet<T = unknown>(
+  path: string,
+  params?: Record<string, unknown>,
+): Promise<CipipeResult<T>> {
+  return cipipeRequest<T>(path, params);
+}
+
+async function cipipeRequest<T>(
+  path: string,
+  params?: Record<string, unknown>,
+): Promise<CipipeResult<T>> {
   try {
-    const res = await axios.get<T>(`${BASE}/api/v1/cmdb${path}`, {
+    const res = await axios.get<T>(`${BASE}/api/v1${path}`, {
       params,
       timeout: TIMEOUT,
     });
-    return { ok: true, data: res.data };
+    return { ok: true, data: res.data, status: res.status };
   } catch (e) {
     const err = e as { response?: { status?: number; data?: unknown }; message?: string };
     return {
       ok: false,
+      status: err.response?.status,
       error: err.response?.status
         ? `cipipe ${err.response.status}: ${JSON.stringify(err.response.data).slice(0, 300)}`
         : (err.message || 'cipipe 请求失败'),
     };
   }
+}
+
+/** 新端点不可用时才回退（404/405/网络错误）；403/业务 ok:false 不回退。 */
+function shouldFallback(result: CipipeResult<unknown>): boolean {
+  return result.status === undefined || result.status === 404 || result.status === 405;
 }
 
 // ── 取证包用的只读接口（2026-12-11） ──
@@ -88,19 +116,39 @@ export async function getCipipeAudit(
   return cipipeGet('/audit', { ci_id: ciId, limit });
 }
 
-// ── 云账单只读封装（2026-12-11） ──
+// ── 云账单只读封装（2026-12-11；2026-12-11 晚对齐 cipipe 0.9.0 新契约） ──
+//
+// 新契约：/api/v1/billing/{summary,facts,coverage,gaps}，参数 date_from/date_to。
+// 旧契约：/api/v1/cmdb/billing/*，参数 from/to。
+// 仅当新端点 404/405/网络不可达时回退；403 或业务 ok:false 不回退，避免绕过权限。
 
 export interface CipipeBillingSummary {
   ok: boolean;
   from?: string;
   to?: string;
+  date_from?: string;
+  date_to?: string;
   org?: string;
   rows?: number;
   amount?: string;
   currency?: string;
+  /** 新契约的多币种分列；元素形如 { currency, amount, rows } */
+  by_currency?: Array<Record<string, unknown>>;
   by_org?: Array<Record<string, unknown>>;
   by_product?: Array<Record<string, unknown>>;
   by_date?: Array<Record<string, unknown>>;
+  by_coverage?: Array<Record<string, unknown>>;
+}
+
+export interface CipipeBillingCoverage {
+  ok: boolean;
+  currency?: string;
+  amount?: string;
+  rows?: number;
+  by_currency?: Array<Record<string, unknown>>;
+  by_coverage?: Array<Record<string, unknown>>;
+  coverage?: Array<Record<string, unknown>>;
+  items?: Array<Record<string, unknown>>;
 }
 
 export interface CipipeBillingGap {
@@ -109,22 +157,152 @@ export interface CipipeBillingGap {
   org_id?: string;
   product_code?: string;
   product_name?: string;
+  coverage?: string;
   amount?: string;
   rows?: number;
   period_from?: string;
   period_to?: string;
 }
 
+export interface CipipeBillingFact {
+  id?: number | string;
+  ci_id?: number | string | null;
+  resource_id?: string;
+  org_id?: string;
+  source_id?: string;
+  product_code?: string;
+  product_name?: string;
+  coverage?: string;
+  period?: string;
+  amount?: string;
+  rows?: number;
+}
+
 export async function billingSummary(params: {
   org?: string;
   from?: string;
   to?: string;
-}): Promise<CipipeResult<CipipeBillingSummary>> {
-  return cipipeGet('/billing/summary', params);
+}): Promise<CipipeBillingCallResult<CipipeBillingSummary>> {
+  const v2 = await cipipeRootGet<CipipeBillingSummary>('/billing/summary', {
+    org: params.org,
+    date_from: params.from,
+    date_to: params.to,
+  });
+  if (v2.ok && (v2.data as { ok?: boolean } | undefined)?.ok !== false) {
+    return { ...v2, endpoint: 'v2' };
+  }
+  if (!shouldFallback(v2)) {
+    return { ...v2, endpoint: 'v2' };
+  }
+  const legacy = await cipipeGet<CipipeBillingSummary>('/billing/summary', {
+    org: params.org,
+    from: params.from,
+    to: params.to,
+  });
+  return {
+    ...legacy,
+    endpoint: 'legacy',
+    error: legacy.ok ? undefined : `v2: ${v2.error || '不可用'}；legacy: ${legacy.error || '不可用'}`,
+  };
 }
 
-export async function billingGaps(
-  limit = 1000,
-): Promise<CipipeResult<{ ok: boolean; count?: number; items?: CipipeBillingGap[] }>> {
-  return cipipeGet('/billing/gaps', { limit });
+export async function billingCoverage(params: {
+  org?: string;
+  from?: string;
+  to?: string;
+}): Promise<CipipeBillingCallResult<CipipeBillingCoverage>> {
+  const v2 = await cipipeRootGet<CipipeBillingCoverage>('/billing/coverage', {
+    org: params.org,
+    date_from: params.from,
+    date_to: params.to,
+  });
+  return { ...v2, endpoint: 'v2' };
+}
+
+export async function billingGaps(params: {
+  limit?: number;
+  group?: 'product' | 'resource';
+  coverage?: string;
+  org?: string;
+  from?: string;
+  to?: string;
+} = {}): Promise<CipipeBillingCallResult<{ ok: boolean; count?: number; items?: CipipeBillingGap[] }>> {
+  const v2 = await cipipeRootGet<{ ok: boolean; count?: number; items?: CipipeBillingGap[] }>(
+    '/billing/gaps',
+    {
+      limit: params.limit ?? 1000,
+      group: params.group || 'resource',
+      coverage: params.coverage || 'asset_uncollected',
+      org: params.org,
+      date_from: params.from,
+      date_to: params.to,
+    },
+  );
+  if (v2.ok && (v2.data as { ok?: boolean } | undefined)?.ok !== false) {
+    return { ...v2, endpoint: 'v2' };
+  }
+  if (!shouldFallback(v2)) {
+    return { ...v2, endpoint: 'v2' };
+  }
+  const legacy = await cipipeGet<{ ok: boolean; count?: number; items?: CipipeBillingGap[] }>(
+    '/billing/gaps',
+    {
+      limit: params.limit ?? 1000,
+      group: params.group || 'resource',
+      coverage: params.coverage || 'asset_uncollected',
+    },
+  );
+  return {
+    ...legacy,
+    endpoint: 'legacy',
+    error: legacy.ok ? undefined : `v2: ${v2.error || '不可用'}；legacy: ${legacy.error || '不可用'}`,
+  };
+}
+
+export async function billingFacts(params: {
+  org?: string;
+  from?: string;
+  to?: string;
+  productCode?: string;
+  resourceId?: string;
+  ciId?: string | number;
+  period?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<CipipeBillingCallResult<{ ok: boolean; count?: number; items?: CipipeBillingFact[] }>> {
+  const v2 = await cipipeRootGet<{ ok: boolean; count?: number; items?: CipipeBillingFact[] }>(
+    '/billing/facts',
+    {
+      org: params.org,
+      date_from: params.from,
+      date_to: params.to,
+      product_code: params.productCode,
+      resource_id: params.resourceId,
+      ci_id: params.ciId,
+      period: params.period,
+      limit: params.limit ?? 200,
+      offset: params.offset ?? 0,
+    },
+  );
+  if (v2.ok && (v2.data as { ok?: boolean } | undefined)?.ok !== false) {
+    return { ...v2, endpoint: 'v2' };
+  }
+  if (!shouldFallback(v2)) {
+    return { ...v2, endpoint: 'v2' };
+  }
+  const legacy = await cipipeGet<{ ok: boolean; count?: number; items?: CipipeBillingFact[] }>(
+    '/billing/facts',
+    {
+      ci_id: params.ciId,
+      resource_id: params.resourceId,
+      period: params.period,
+      limit: params.limit ?? 1000,
+      offset: params.offset ?? 0,
+    },
+  );
+  return {
+    ...legacy,
+    endpoint: 'legacy',
+    error: legacy.ok ? undefined : `v2: ${v2.error || '不可用'}；legacy: ${legacy.error || '不可用'}`,
+  };
 }

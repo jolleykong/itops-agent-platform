@@ -6,7 +6,7 @@ import { getErrorMessage } from '../../../utils/errorHelpers';
 import { logger } from '../../../utils/logger';
 import { dashboardCrudService } from '../services/dashboardCrudService';
 import { buildHostCoverage } from '../services/hostCoverageService';
-import { getBilling } from '../services/billingService';
+import { getBilling, getBillingFacts } from '../services/billingService';
 import { userRepository } from '../../../repositories';
 
 const router = Router();
@@ -134,29 +134,68 @@ router.get('/host-coverage', async (req: Request, res: Response) => {
 });
 
 // ── 管理驾驶舱 · 云账单（只读，2026-12-11） ──
-router.get('/billing', async (req: Request, res: Response) => {
+
+type BillingScopeResult =
+  | { ok: true; org?: string }
+  | { ok: false; status: number; message: string };
+
+/**
+ * 账单比资产敏感：非平台管理员只能看自己 org，绝不向 cipipe 请求 ALL。
+ * 平台管理员可 ALL，是否放行由 cipipe 侧 billing_all_scope 决定。
+ */
+function resolveBillingScope(
+  req: Request & { user?: { id: string } },
+  requestedOrg: string,
+): BillingScopeResult {
+  const uid = req.user?.id;
+  if (!uid) return { ok: false, status: 403, message: '未认证，不能查看账单' };
+  const scope = userRepository.getScope(uid);
+  if (scope.isPlatformAdmin) {
+    return { ok: true, org: requestedOrg || undefined };
+  }
+  if (scope.orgIds.length === 0) {
+    return { ok: false, status: 403, message: '当前账号未绑定组织，不能查看账单' };
+  }
+  if (requestedOrg && !scope.orgIds.includes(requestedOrg)) {
+    return { ok: false, status: 403, message: '无权访问该组织' };
+  }
+  if (requestedOrg) return { ok: true, org: requestedOrg };
+  if (scope.orgIds.length === 1) return { ok: true, org: scope.orgIds[0] };
+  return { ok: false, status: 403, message: '当前账号关联多个组织，请先选择组织再查看账单' };
+}
+
+router.get('/billing', async (req: Request & { user?: { id: string } }, res: Response) => {
   try {
     const force = req.query.refresh === '1' || req.query.refresh === 'true';
     let org = typeof req.query.org === 'string' ? req.query.org.trim() : '';
     if (!org || org.toUpperCase() === 'ALL') org = '';
     const from = typeof req.query.from === 'string' ? req.query.from.slice(0, 20) : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to.slice(0, 20) : undefined;
-    const uid = (req as Request & { user?: { id: string } }).user?.id;
-    if (uid) {
-      const scope = userRepository.getScope(uid);
-      if (!scope.isPlatformAdmin && scope.orgIds.length > 0) {
-        if (org && !scope.orgIds.includes(org)) {
-          return res.status(403).json({ success: false, message: '无权访问该组织' });
-        }
-        if (!org && scope.orgIds.length === 1) {
-          org = scope.orgIds[0];
-        }
-      }
-    }
-    const data = await getBilling({ org: org || undefined, from, to, force });
+    const scope = resolveBillingScope(req, org);
+    if (!scope.ok) return res.status(scope.status).json({ success: false, message: scope.message });
+    const data = await getBilling({ org: scope.org, from, to, force });
     res.json({ success: true, data });
   } catch (error: unknown) {
     logger.error('Failed to build billing summary:', error);
+    res.status(500).json({ success: false, message: getErrorMessage(error) });
+  }
+});
+
+router.get('/billing/facts', async (req: Request & { user?: { id: string } }, res: Response) => {
+  try {
+    let org = typeof req.query.org === 'string' ? req.query.org.trim() : '';
+    if (!org || org.toUpperCase() === 'ALL') org = '';
+    const from = typeof req.query.from === 'string' ? req.query.from.slice(0, 20) : undefined;
+    const to = typeof req.query.to === 'string' ? req.query.to.slice(0, 20) : undefined;
+    const productCode = typeof req.query.product_code === 'string' ? req.query.product_code.slice(0, 120) : '';
+    const limitRaw = Number(req.query.limit);
+    const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(50, limitRaw)) : 20;
+    const scope = resolveBillingScope(req, org);
+    if (!scope.ok) return res.status(scope.status).json({ success: false, message: scope.message });
+    const data = await getBillingFacts({ org: scope.org, from, to, productCode, limit });
+    res.json({ success: true, data });
+  } catch (error: unknown) {
+    logger.error('Failed to build billing facts:', error);
     res.status(500).json({ success: false, message: getErrorMessage(error) });
   }
 });
