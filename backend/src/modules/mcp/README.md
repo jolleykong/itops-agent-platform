@@ -26,18 +26,18 @@ mcp/
 │   │       ├── patterns.ts               (INJECTION_PATTERNS + CREDENTIAL_PATTERNS 81 行)
 │   │       ├── types.ts                  (类型 barrel 74 行)
 │   │       └── index.ts                  (barrel export 37 行)
-│   ├── toolRegistry.ts     ← 工具注册中心
+│   ├── toolRegistry.ts     ← 工具注册中心（从 core 能力注册表生成）
+│   ├── toolSchema.ts       ← Zod → JSON Schema
 │   ├── externalClient/     ← Stdio / SSE 传输适配
 │   ├── gateway/            ← approvalFlow / routeRegistration / toolInvocation
-│   └── toolDefinitions/    ← ai / container / infra / monitor / network / server / shared
+│   └── toolDefinitions/    ← 启动注册（定义在 core/capabilities/builtins）
 ├── index.ts               # 模块导出
 └── README.md
 ```
 
 路由实现位于 `services/mcp/gateway.ts`，该文件是完整的 Express Router，包含所有 MCP 协议端点。
 
-## API 端点（受保护，路径前缀 `/api/v1/mcp/*`）
-- `GET  /api/v1/mcp/health`              健康检查
+## API 端点（受保护，路径前缀 `/api/v1/mcp/*`）- `GET  /api/v1/mcp/health`              健康检查
 - `GET  /api/v1/mcp/manifest`            工具清单
 - `POST /api/v1/mcp/call`                工具调用（REST）
 - `POST /api/v1/mcp/rpc`                 JSON-RPC 2.0 入口
@@ -54,6 +54,7 @@ mcp/
 - `GET  /api/v1/mcp/approval/:ticketId`  查询票据状态
 - `GET  /api/v1/mcp/audit`               审计日志
 - `GET  /api/v1/mcp/security/config`     安全门配置
+- `GET  /api/v1/capabilities`             能力注册表只读列表（q/module/limit/offset）
 
 > **路径前缀**：`backend/src/modules/_registry.ts` 第 80 行 `{ path: '/api/v1/mcp', router: mcpRoutes }` —— **注意 MCP 模块的 mount path 是 `/api/v1/mcp`，与 `ai/` 模块 routes.ts 第 22 行 `router.use('/mcp', mcpGateway)` 组合后在 `/api/v1/mcp/mcp/*` 形成双前缀路径，AI 内部使用此路径**。详见 [`backend/src/modules/ai/README.md`](../ai/README.md)。
 

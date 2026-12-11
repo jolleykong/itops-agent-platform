@@ -36,7 +36,7 @@ import settingsRoutes from './settings/routes';
 import scriptsRoutes from './scripts/routes';
 import toolLinksRoutes from './tool-links/routes';
 import workflowRoutes from './workflow/routes';
-import mcpRoutes from './mcp/routes';
+import mcpRoutes, { capabilitiesRouter } from './mcp/routes';
 import notificationRoutes from './notification/routes';
 
 // === Auth 模块：auth 路由公开，user 路由受保护 ===
@@ -81,6 +81,7 @@ const modules: ModuleConfig[] = [
   { path: '/api/v1', router: toolLinksRoutes },
   { path: '/api/v1', router: workflowRoutes },
   { path: '/api/v1/mcp', router: mcpRoutes },
+  { path: '/api/v1', router: capabilitiesRouter },
   // scripts 的 `GET /:id` 通过 onlyUuidId 中间件穿透非 UUID 段（如 /settings, /users），
   // 因此 userRouter 的注册位置不再关键。保留前置声明以便未来扩展。
   { path: '/api/v1/users', router: userRouter },

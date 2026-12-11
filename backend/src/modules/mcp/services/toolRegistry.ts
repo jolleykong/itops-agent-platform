@@ -10,28 +10,38 @@
  * 5. 自动发现：Specialist 注册时自动暴露为 MCP 工具
  */
 
-import { z } from 'zod';
-import type {
-  RiskLevel} from './types';
+import type { z } from 'zod';
+import { RiskLevel } from './types';
 import {
   type RegisteredTool,
   type ToolDefinition,
   type ToolCallResult,
   type ToolCallContext,
+  type ToolHandler,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   type ToolInput,
-  type JsonSchemaNode,
   MCP_TOOL_NAME_MAX_CHARS,
   MCP_TOOL_DESCRIPTION_MAX_CHARS,
   MCP_RATE_LIMIT_PER_MINUTE,
 } from './types';
+import { zodToJsonSchema } from './toolSchema';
 import { securityGate } from './securityGate';
 import { logger } from '../../../utils/logger';
 import { recordAiAction } from '../../../repositories';
+import { capabilityRegistry } from '../../../core/capabilities/registry';
+import type { Capability, CapabilityRiskLevel } from '../../../core/capabilities/types';
 
 // ============================================================
 // 速率限制
 // ============================================================
+
+const RISK_LEVEL_MAP: Record<CapabilityRiskLevel, RiskLevel> = {
+  readonly: RiskLevel.READONLY,
+  low: RiskLevel.LOW,
+  medium: RiskLevel.MEDIUM,
+  high: RiskLevel.HIGH,
+  destructive: RiskLevel.DESTRUCTIVE,
+};
 
 interface RateLimitEntry {
   count: number;
@@ -83,9 +93,7 @@ export class ToolRegistry {
   register(tool: RegisteredTool): void {
     // 校验工具名
     if (tool.name.length > MCP_TOOL_NAME_MAX_CHARS) {
-      throw new Error(
-        `Tool name "${tool.name}" exceeds ${MCP_TOOL_NAME_MAX_CHARS} characters`
-      );
+      throw new Error(`Tool name "${tool.name}" exceeds ${MCP_TOOL_NAME_MAX_CHARS} characters`);
     }
     if (this.tools.has(tool.name)) {
       logger.warn(`Tool "${tool.name}" is being overwritten`);
@@ -94,7 +102,7 @@ export class ToolRegistry {
     // 校验描述长度
     if (tool.description.length > MCP_TOOL_DESCRIPTION_MAX_CHARS) {
       logger.warn(
-        `Tool "${tool.name}" description exceeds ${MCP_TOOL_DESCRIPTION_MAX_CHARS} chars, truncating`
+        `Tool "${tool.name}" description exceeds ${MCP_TOOL_DESCRIPTION_MAX_CHARS} chars, truncating`,
       );
       tool.description = tool.description.substring(0, MCP_TOOL_DESCRIPTION_MAX_CHARS);
     }
@@ -122,6 +130,42 @@ export class ToolRegistry {
       this.rateLimits.delete(name);
     }
     return existed;
+  }
+
+  /**
+   * 从核心能力注册表生成内置 MCP 工具。
+   *
+   * 能力定义是唯一来源；本方法只做 Capability → RegisteredTool 的适配，
+   * 不改变 name / title / description / inputSchema / annotations / handler。
+   * 外部 MCP Server 的工具仍通过 register()/unregister() 动态管理。
+   */
+  syncFromCapabilities(): number {
+    const capabilities = capabilityRegistry.getAll().filter((c) => c.handler);
+    const tools = capabilities.map((c) => this.capabilityToRegisteredTool(c));
+    this.registerAll(tools);
+    return tools.length;
+  }
+
+  private capabilityToRegisteredTool(capability: Capability): RegisteredTool {
+    if (!capability.handler) {
+      throw new Error(`Capability "${capability.name}" has no handler`);
+    }
+    return {
+      name: capability.name,
+      title: capability.title,
+      description: capability.description,
+      inputSchema: capability.inputSchema,
+      domain: capability.domain,
+      annotations: {
+        readOnlyHint: capability.annotations.readOnlyHint,
+        destructiveHint: capability.annotations.destructiveHint,
+        idempotentHint: capability.annotations.idempotentHint,
+        riskLevel: RISK_LEVEL_MAP[capability.riskLevel],
+        requiresApproval: capability.annotations.requiresApproval,
+      },
+      handler: capability.handler as ToolHandler,
+      enabled: capability.enabled !== false,
+    };
   }
 
   // ============================================================
@@ -226,7 +270,7 @@ export class ToolRegistry {
   async invoke(
     name: string,
     args: Record<string, unknown>,
-    context: ToolCallContext
+    context: ToolCallContext,
   ): Promise<ToolCallResult> {
     const tool = this.tools.get(name);
     if (!tool) {
@@ -310,7 +354,7 @@ export class ToolRegistry {
       if (!outputCheck.passed) {
         // 输出中有凭证，遮蔽处理
         logger.warn(
-          `[SecurityGate] Output credential detection for "${name}": ${outputCheck.reason}`
+          `[SecurityGate] Output credential detection for "${name}": ${outputCheck.reason}`,
         );
       }
 
@@ -423,90 +467,6 @@ export class ToolRegistry {
       destructiveCount: tools.filter((t) => t.annotations.destructiveHint).length,
     };
   }
-}
-
-// ============================================================
-// 辅助：Zod schema → JSON Schema
-// ============================================================
-
-function zodToJsonSchema(schema: z.ZodObject<any>): {
-  type: 'object';
-  properties: Record<string, unknown>;
-  required?: string[];
-} {
-  const shape = schema.shape;
-  const properties: Record<string, unknown> = {};
-  const required: string[] = [];
-
-  for (const [key, field] of Object.entries(shape) as [string, z.ZodTypeAny][]) {
-    properties[key] = zodFieldToJsonSchema(field);
-
-    // 检查是否 required（非 optional）
-    if (!(field instanceof z.ZodOptional)) {
-      required.push(key);
-    }
-  }
-
-  return {
-    type: 'object',
-    properties,
-    ...(required.length > 0 ? { required } : {}),
-  };
-}
-
-function zodFieldToJsonSchema(field: z.ZodTypeAny): JsonSchemaNode {
-  // 处理 optional
-  let inner = field;
-  if (field instanceof z.ZodOptional) {
-    inner = (field as any)._def.innerType;
-  }
-
-  // 基础类型
-  if (inner instanceof z.ZodString) {
-    const result: Record<string, unknown> = { type: 'string' };
-    const checks = (inner as any)._def.checks || [];
-    for (const check of checks) {
-      if (check.kind === 'min') result.minLength = check.value;
-      if (check.kind === 'max') result.maxLength = check.value;
-    }
-    return result;
-  }
-
-  if (inner instanceof z.ZodNumber) {
-    const result: JsonSchemaNode = { type: 'number' };
-    const checks = (inner as any)._def.checks || [];
-    for (const check of checks) {
-      if (check.kind === 'min') result.minimum = check.value;
-      if (check.kind === 'max') result.maximum = check.value;
-      if (check.kind === 'int') result.type = 'integer';
-    }
-    return result;
-  }
-
-  if (inner instanceof z.ZodBoolean) {
-    return { type: 'boolean' };
-  }
-
-  if (inner instanceof z.ZodEnum) {
-    return {
-      type: 'string',
-      enum: (inner as any)._def.values,
-    };
-  }
-
-  if (inner instanceof z.ZodArray) {
-    return {
-      type: 'array',
-      items: zodFieldToJsonSchema((inner as any)._def.type),
-    };
-  }
-
-  if (inner instanceof z.ZodObject) {
-    return zodToJsonSchema(inner);
-  }
-
-  // 默认
-  return { type: 'string' };
 }
 
 // ============================================================

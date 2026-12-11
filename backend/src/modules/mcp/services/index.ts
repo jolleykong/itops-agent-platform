@@ -10,7 +10,7 @@
 
 export { toolRegistry, ToolRegistry } from './toolRegistry';
 export { default as mcpGateway } from './gateway';
-export { registerAllPlatformTools, PLATFORM_TOOLS } from './toolDefinitions';
+export { registerAllPlatformTools } from './toolDefinitions';
 export { securityGate, SecurityGate } from './securityGate';
 export { ExternalMCPClient } from './externalClient';
 export { externalServerManager, ExternalServerManager } from './externalServerManager';

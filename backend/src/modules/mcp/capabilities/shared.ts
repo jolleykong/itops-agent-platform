@@ -1,8 +1,4 @@
-import {
-  RiskLevel,
-  type ToolCallResult,
-  type ToolOutput,
-} from '../types';
+import { RiskLevel, type ToolCallResult, type ToolOutput } from '../services/types';
 
 export function textResult(text: string, isError = false): ToolCallResult {
   return {
