@@ -219,7 +219,7 @@ export async function finalizeWorkflow(
         });
         aiRemediationRepository.updateStatusFields(
           ctx.remediation_id,
-          status === 'completed' ? 'success' : 'failed',
+          status === 'completed' ? 'completed' : 'failed',
           summary,
           status === 'completed' ? undefined : (errorMessage || 'workflow failed'),
         );
