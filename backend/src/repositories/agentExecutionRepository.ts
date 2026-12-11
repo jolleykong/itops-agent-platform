@@ -116,6 +116,37 @@ export const agentExecutionRepository = {
   },
 
   /**
+   * 最近执行记录（AI 工作台时间线用）
+   *
+   * 只取摘要所需的截断字段，避免把完整 input/output 拉进内存。
+   */
+  listRecent(limit = 100, q?: string): AgentExecutionRecord[] {
+    const safeLimit = Math.max(1, Math.min(200, limit));
+    const keyword = q?.trim();
+    if (!keyword) {
+      return db.prepare(`
+        SELECT id, agent_id, agent_name,
+               SUBSTR(input_text, 1, 400) AS input_text,
+               SUBSTR(output_text, 1, 400) AS output_text,
+               status, error_message, execution_time_ms, metadata, created_at
+        FROM agent_executions
+        ORDER BY created_at DESC LIMIT ?
+      `).all(safeLimit) as AgentExecutionRecord[];
+    }
+    const like = `%${keyword}%`;
+    return db.prepare(`
+      SELECT id, agent_id, agent_name,
+             SUBSTR(input_text, 1, 400) AS input_text,
+             SUBSTR(output_text, 1, 400) AS output_text,
+             status, error_message, execution_time_ms, metadata, created_at
+      FROM agent_executions
+      WHERE agent_name LIKE ? OR agent_id LIKE ? OR status LIKE ?
+         OR error_message LIKE ? OR output_text LIKE ? OR input_text LIKE ?
+      ORDER BY created_at DESC LIMIT ?
+    `).all(like, like, like, like, like, like, safeLimit) as AgentExecutionRecord[];
+  },
+
+  /**
    * 更新执行状态
    */
   updateStatus(id: string, status: AgentExecutionStatus, errorMessage?: string | null): void {

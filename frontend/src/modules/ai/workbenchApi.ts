@@ -29,6 +29,12 @@ export interface WorkbenchSummary {
     error: number;
     avgDurationMs: number | null;
     topCapabilities: Array<{ capability: string; count: number }>;
+    bySource?: {
+      ai_action: number;
+      agent_execution: number;
+      remediation_execution: number;
+      ai_remediation: number;
+    };
   };
   alerts: {
     total: number;
@@ -81,6 +87,22 @@ export interface WorkbenchSummary {
   };
 }
 
+export type WorkbenchTimelineSource =
+  'ai_action' | 'agent_execution' | 'remediation_execution' | 'ai_remediation';
+
+export interface WorkbenchTimelineItem {
+  id: string;
+  source: WorkbenchTimelineSource;
+  title: string;
+  actor: string | null;
+  org_id: string | null;
+  status: string;
+  started_at: string;
+  duration_ms: number | null;
+  summary: string;
+  ref: string;
+}
+
 export interface InspectionItem {
   id: string;
   device_id?: string | null;
@@ -97,6 +119,15 @@ export interface InspectionItem {
 export const workbenchApi = {
   async listActions(params?: { limit?: number; q?: string }): Promise<AiAction[]> {
     const { data } = await api.get('/ai/workbench/actions', { params });
+    return Array.isArray(data) ? data : [];
+  },
+
+  async listTimeline(params?: {
+    limit?: number;
+    source?: WorkbenchTimelineSource;
+    q?: string;
+  }): Promise<WorkbenchTimelineItem[]> {
+    const { data } = await api.get('/ai/workbench/timeline', { params });
     return Array.isArray(data) ? data : [];
   },
 

@@ -8,7 +8,7 @@
  */
 
 export { alertRepository, deviceAssociationsRepo, correlationsRepo, aarsLogsRepo, noiseReductionRepo, workflowMappingsRepo, webhookLogsRepo, processingRecordsRepo, alertConfigsRepo, autoAnalysisRepo, automataTrustRepo, probeStatsRepo } from './alertRepository';
-export { record as recordAiAction, list as listAiActions } from './aiActionRepository';
+export { record as recordAiAction, list as listAiActions, count as countAiActions } from './aiActionRepository';
 export type { AiActionInput, AiActionRecord } from './aiActionRepository';
 export type {
   AlertFilters, AlertRecord, AlertProviderConfigRecord,

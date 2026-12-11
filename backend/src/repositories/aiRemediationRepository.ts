@@ -29,6 +29,22 @@ export interface AiRemediationCreateInput {
   risk_level: string;
 }
 
+/** AI 工作台时间线用的修复计划轻量行（长文本截断） */
+export interface AiRemediationTimelineRow {
+  id: string;
+  title: string | null;
+  description: string | null;
+  alert_id: string | null;
+  device_name: string | null;
+  status: string;
+  risk_level: string | null;
+  diagnosis: string | null;
+  execution_result: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export const aiRemediationRepository = {
   create(input: AiRemediationCreateInput): AiRemediationRecord {
     const id = randomUUID();
@@ -113,6 +129,37 @@ export const aiRemediationRepository = {
       ...row,
       remediation_commands: JSON.parse((row.remediation_commands as string) || '[]'),
     })) as AiRemediationRecord[];
+  },
+
+  /**
+   * 最近修复计划（AI 工作台时间线用）：不读 remediation_commands，长文本截断。
+   */
+  listTimeline(limit = 100, q?: string): AiRemediationTimelineRow[] {
+    const safeLimit = Math.max(1, Math.min(200, limit));
+    const keyword = q?.trim();
+    const params: unknown[] = [];
+    let where = 'WHERE 1=1';
+    if (keyword) {
+      const like = `%${keyword}%`;
+      where += ' AND (title LIKE ? OR description LIKE ? OR device_name LIKE ? OR status LIKE ? OR diagnosis LIKE ? OR error_message LIKE ?)';
+      params.push(like, like, like, like, like, like);
+    }
+    params.push(safeLimit);
+    return db.prepare(`
+      SELECT id, title, description, alert_id, device_name, status, risk_level,
+             SUBSTR(diagnosis, 1, 400) AS diagnosis,
+             SUBSTR(execution_result, 1, 400) AS execution_result,
+             error_message, created_at, updated_at
+      FROM ai_remediations
+      ${where}
+      ORDER BY created_at DESC
+      LIMIT ?
+    `).all(...params) as AiRemediationTimelineRow[];
+  },
+
+  /** 修复计划总数（AI 工作台按来源计数） */
+  countAll(): number {
+    return (db.prepare('SELECT COUNT(*) as cnt FROM ai_remediations').get() as { cnt: number }).cnt;
   },
 
   /**

@@ -109,6 +109,22 @@ export interface RemediationExecutionListFilters {
   limit?: number;
 }
 
+/** AI 工作台时间线用的轻量执行行（含策略名，截断长文本） */
+export interface RemediationExecutionTimelineRow {
+  id: string;
+  policy_id: string;
+  policy_name: string | null;
+  alert_id: string;
+  status: string;
+  status_reason: string | null;
+  approved_by: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  execution_duration_ms: number | null;
+  execution_result: string | null;
+  created_at: string;
+}
+
 export interface RemediationExecutionStats {
   total_triggers: number;
   success_count: number;
@@ -224,6 +240,39 @@ export const remediationAuditRepository = {
     const executions = db.prepare(`SELECT * FROM remediation_executions ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...params, limit, offset) as RemediationExecutionRecord[];
 
     return { executions, total };
+  },
+
+  /**
+   * 最近修复执行（AI 工作台时间线用）：带策略名，长文本截断，避免拉全量。
+   */
+  listRecentExecutions(limit = 100, q?: string): RemediationExecutionTimelineRow[] {
+    const safeLimit = Math.max(1, Math.min(200, limit));
+    const keyword = q?.trim();
+    const params: unknown[] = [];
+    let where = 'WHERE 1=1';
+    if (keyword) {
+      const like = `%${keyword}%`;
+      where += ' AND (e.status LIKE ? OR e.status_reason LIKE ? OR e.alert_id LIKE ? OR e.policy_id LIKE ? OR p.name LIKE ?)';
+      params.push(like, like, like, like, like);
+    }
+    params.push(safeLimit);
+    return db.prepare(`
+      SELECT e.id, e.policy_id, p.name AS policy_name, e.alert_id, e.status,
+             e.status_reason, e.approved_by, e.started_at, e.completed_at,
+             e.execution_duration_ms,
+             SUBSTR(e.execution_result, 1, 400) AS execution_result,
+             e.created_at
+      FROM remediation_executions e
+      LEFT JOIN remediation_policies p ON e.policy_id = p.id
+      ${where}
+      ORDER BY e.created_at DESC
+      LIMIT ?
+    `).all(...params) as RemediationExecutionTimelineRow[];
+  },
+
+  /** 修复执行总数（AI 工作台按来源计数） */
+  countExecutions(): number {
+    return (db.prepare('SELECT COUNT(*) as count FROM remediation_executions').get() as { count: number }).count;
   },
 
   /** 动态更新 execution 字段 */

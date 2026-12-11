@@ -86,3 +86,12 @@ export function list(limit = 100, q?: string): AiActionRecord[] {
     return [];
   }
 }
+
+/** AI 行为总数（AI 工作台按来源计数） */
+export function count(): number {
+  try {
+    return (db.prepare('SELECT COUNT(*) as count FROM ai_actions').get() as { count: number }).count;
+  } catch {
+    return 0;
+  }
+}

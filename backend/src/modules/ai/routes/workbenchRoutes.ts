@@ -2,6 +2,7 @@
  * AI 工作台只读接口（2026-12-11）
  *
  * GET /api/v1/ai/workbench/actions?limit=&q=
+ * GET /api/v1/ai/workbench/timeline?limit=&source=&q=
  * GET /api/v1/ai/workbench/summary?org=
  *
  * routes 只做参数校验与转发，聚合逻辑在 services/workbenchService.ts。
@@ -12,6 +13,7 @@ import { Router } from 'express';
 import {
   getSummary,
   listActions,
+  listTimeline,
   WorkbenchForbiddenError,
 } from '../services/workbenchService';
 import { logger } from '../../../utils/logger';
@@ -27,6 +29,19 @@ router.get('/actions', (req: Request, res: Response) => {
     res.json({ success: true, data: listActions(limit, q) });
   } catch (error: unknown) {
     logger.error('Failed to list AI workbench actions:', error);
+    res.status(500).json({ success: false, error: getErrorMessage(error) });
+  }
+});
+
+router.get('/timeline', (req: Request, res: Response) => {
+  try {
+    const limitRaw = Number(req.query.limit);
+    const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(200, limitRaw)) : 100;
+    const source = typeof req.query.source === 'string' ? req.query.source.slice(0, 40) : undefined;
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : undefined;
+    res.json({ success: true, data: listTimeline({ limit, source, q }) });
+  } catch (error: unknown) {
+    logger.error('Failed to list AI workbench timeline:', error);
     res.status(500).json({ success: false, error: getErrorMessage(error) });
   }
 });
