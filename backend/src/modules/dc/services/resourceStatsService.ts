@@ -19,7 +19,7 @@
  * 本服务纯只读：不写 CMDB、不写 Zabbix、不写本地库。
  */
 
-import { itopClient } from '../../cmdb-sync/services/itopClient';
+import { cmdbQuery } from '../../../core/cmdb';
 import { isDupResidue, isPlaceholderName, parseObjectId } from './ciFilters';
 import { logger } from '../../../utils/logger';
 
@@ -175,7 +175,7 @@ function fieldNum(fields: Record<string, unknown>, key: string): number {
 async function fetchClass(cls: string, outputFields: string): Promise<ItopEntry[]> {
   const attempt = async (fields: string): Promise<ItopEntry[] | null> => {
     try {
-      const res = await itopClient.getObjects<Record<string, unknown>>(cls, `SELECT ${cls}`, fields);
+      const res = await cmdbQuery.getObjects<Record<string, unknown>>(cls, `SELECT ${cls}`, fields);
       if (!res.success || !res.data) {
         logger.warn(`resourceStats: 拉取 ${cls} 失败 ${res.error ?? ''}`);
         return null;

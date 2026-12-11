@@ -21,7 +21,7 @@
  */
 import db from '../../../models/database';
 import { logger } from '../../../utils/logger';
-import { itopClient } from '../../cmdb-sync/services/itopClient';
+import { cmdbQuery } from '../../../core/cmdb';
 import { findDbHostsByOsHost, findDbHostsByDbServerName, osNameMatchesHost } from './zabbixDbMapService';
 import { cmdbNdNeighbors, cmdbUplinkChain } from './cmdbAdjacencyService';
 import {
@@ -149,10 +149,10 @@ interface ITopEntry {
 /** 按 name 查单个 CI；字段集报错时降级重试最小集 */
 async function getSelf(className: string, name: string): Promise<ITopEntry | null> {
   const oql = `SELECT ${className} WHERE name = '${esc(name)}'`;
-  let res = await itopClient.getObjects(className, oql, SELF_FIELDS[className] ?? MIN_FIELDS);
+  let res = await cmdbQuery.getObjects(className, oql, SELF_FIELDS[className] ?? MIN_FIELDS);
   if (!res.success) {
     // 降级重试：最小字段集（避免个别类缺列导致整查失败）
-    res = await itopClient.getObjects(className, oql, MIN_FIELDS);
+    res = await cmdbQuery.getObjects(className, oql, MIN_FIELDS);
   }
   if (!res.success || !res.data) return null;
   const first = Object.values(res.data.objects)[0];
@@ -161,7 +161,7 @@ async function getSelf(className: string, name: string): Promise<ITopEntry | nul
 
 /** 批量查询子/父 CI 列表（失败静默返回空——单个关系查询失败不应拖垮整层） */
 async function listByOQL(className: string, oql: string, fields: string): Promise<ITopEntry[]> {
-  const res = await itopClient.getObjects(className, oql, fields);
+  const res = await cmdbQuery.getObjects(className, oql, fields);
   if (!res.success || !res.data) return [];
   return Object.values(res.data.objects);
 }
@@ -178,7 +178,7 @@ async function parentById(
 ): Promise<CiChainNode | null> {
   if (!id) return null;
   try {
-    const res = await itopClient.getObjects(cls, String(id), 'name,status,managementip');
+    const res = await cmdbQuery.getObjects(cls, String(id), 'name,status,managementip');
     if (!res.success || !res.data) return null;
     const first = Object.values(res.data.objects)[0];
     if (!first) return null;
@@ -211,7 +211,7 @@ const DEFAULT_PARENT_RELATION: Record<string, string> = {
 
 /** other 占位设备：`SELECT DatacenterDevice WHERE name=… AND finalclass != 'Server'` 反查实际类名 */
 async function resolveConcreteDeviceClass(name: string): Promise<string | null> {
-  const res = await itopClient.getObjects(
+  const res = await cmdbQuery.getObjects(
     'DatacenterDevice',
     `SELECT DatacenterDevice WHERE name = '${esc(name)}' AND finalclass != 'Server'`,
     'name',
@@ -287,7 +287,7 @@ async function ndUplinkChain(ndId: number, depth: number): Promise<CiChainNode[]
   if (depth >= 6) return [];
   let ups: { id: number; name: string; port: string }[] = [];
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'lnkConnectableCIToNetworkDevice',
       `SELECT lnkConnectableCIToNetworkDevice WHERE connectableci_id = ${ndId}`,
       'networkdevice_id,networkdevice_id_friendlyname,network_port',
@@ -321,7 +321,7 @@ async function fetchItopAdjacencyFor(
   ciId: number,
 ): Promise<{ id: number; ndName: string; port: string; layer: number }[]> {
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'lnkConnectableCIToNetworkDevice',
       `SELECT lnkConnectableCIToNetworkDevice WHERE connectableci_id = ${ciId}`,
       'networkdevice_id,networkdevice_id_friendlyname,network_port',
@@ -350,7 +350,7 @@ async function ndLayerOf(ndId: number, depth = 0, seen = new Set<number>()): Pro
   if (depth >= 6 || seen.has(ndId)) return 0;
   seen.add(ndId);
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'lnkConnectableCIToNetworkDevice',
       `SELECT lnkConnectableCIToNetworkDevice WHERE connectableci_id = ${ndId}`,
       'networkdevice_id',
@@ -621,7 +621,7 @@ export async function getCiChain(params: {
   }
 
   // ── 3. iTop 实时查询 ──
-  if (!itopClient.isConfigured()) {
+  if (!cmdbQuery.isConfigured()) {
     return localFallback(name);
   }
 
@@ -961,7 +961,7 @@ function extractPortPair(entry: string): string {
 
 /** 按 managementip 批量查 iTop NetworkDevice（peer_ip → CI 名映射） */
 async function networkDeviceNamesByIps(ips: string[]): Promise<Map<string, string>> {
-  if (ips.length === 0 || !itopClient.isConfigured()) return new Map();
+  if (ips.length === 0 || !cmdbQuery.isConfigured()) return new Map();
   const oql = `SELECT NetworkDevice WHERE ${ips.map(ip => `managementip = '${esc(ip)}'`).join(' OR ')}`;
   const rows = await listByOQL('NetworkDevice', oql, 'name,managementip');
   const m = new Map<string, string>();
@@ -1167,7 +1167,7 @@ async function vmCounterparts(vmName: string, vmIp?: string): Promise<ITopEntry[
  * self 仍来自 iTop 的 VirtualMachine CI，但对外以 VmOs 呈现（前端标签「操作系统」）。
  */
 async function vmOsChain(osName: string): Promise<CiChain> {
-  if (!itopClient.isConfigured()) {
+  if (!cmdbQuery.isConfigured()) {
     return { self: null, parents: [], children: [], source: 'local', degraded: 'iTop 未配置或不可达' };
   }
   const self = await getSelf('VirtualMachine', osName);
@@ -1334,7 +1334,7 @@ async function rackChain(name: string): Promise<CiChain> {
     class: 'Rack', name: rack.name, extra: `${Number(rack.total_u) || 42}U`,
   };
 
-  if (!itopClient.isConfigured()) {
+  if (!cmdbQuery.isConfigured()) {
     return { self, parents, children: [], source: 'local', degraded: 'iTop 未配置，柜内设备无法展开' };
   }
   // dc_racks.id 是平台 UUID，不是 iTop 数字 id（2026-12-03 踩过：

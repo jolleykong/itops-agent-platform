@@ -19,7 +19,7 @@
  * 层级：无上联者为层 0（核心/出口），逐跳递增。递归防环（最多 6 跳）。
  */
 import { logger } from '../../../utils/logger';
-import { itopClient } from '../../cmdb-sync/services/itopClient';
+import { cmdbQuery } from '../../../core/cmdb';
 /** 链路节点（与 ciChainService 的 CiChainNode 同形，此处内联避免循环依赖） */
 export interface CmdbChainNode {
   class: string;
@@ -86,7 +86,7 @@ export async function cmdbNdGraph(force = false): Promise<CmdbNdGraph> {
 
   // ① NetworkDevice 名单（拿 id ↔ name，name 多为管理 IP）
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'NetworkDevice', 'SELECT NetworkDevice', 'name',
     );
     if (res.success && res.data) {
@@ -105,7 +105,7 @@ export async function cmdbNdGraph(force = false): Promise<CmdbNdGraph> {
   // ② 全量邻接
   const links: RawLnk[] = [];
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       LNK, `SELECT ${LNK}`,
       'connectableci_id,connectableci_id_friendlyname,' +
       'networkdevice_id,networkdevice_id_friendlyname,network_port',

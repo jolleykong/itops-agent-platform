@@ -26,7 +26,7 @@
  * 用 iTop 的 `physicaldevice.location_id`（REST 直接可取）。
  * 不用名字前缀（LGY/MXY）推断 —— 那是猜，改个名就错。
  */
-import { itopClient } from '../../cmdb-sync/services/itopClient';
+import { cmdbQuery } from '../../../core/cmdb';
 import { logger } from '../../../utils/logger';
 import db from '../../../models/database';
 import { isStaleStatus, isDupResidue } from './ciFilters';
@@ -91,7 +91,7 @@ async function countDevicesByRack(): Promise<{ counts: Map<string, number>; fail
   const failed: string[] = [];
   for (const cls of DEVICE_CLASSES) {
     try {
-      const res = await itopClient.getObjects<Record<string, unknown>>(
+      const res = await cmdbQuery.getObjects<Record<string, unknown>>(
         cls,
         `SELECT ${cls}`,
         'name,rack_id,status',
@@ -125,7 +125,7 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
   // ── 1. 组织：与 CI / 资源统计共用 cipipe Organization ──
   const orgRows: Array<{ id: string; name: string; code: string }> = [];
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'Organization',
       'SELECT Organization',
       'name',
@@ -176,7 +176,7 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
   const roomList: RoomNode[] = [];
   let locOk = false;
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'Location',
       'SELECT Location',
       'name',
@@ -230,7 +230,7 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
   const rackList: RackNode[] = [];
   try {
     const [rackRes, dev] = await Promise.all([
-      itopClient.getObjects<Record<string, unknown>>(
+      cmdbQuery.getObjects<Record<string, unknown>>(
         'Rack',
         'SELECT Rack',
         'name,location_id,nb_u',

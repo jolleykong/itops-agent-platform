@@ -32,7 +32,7 @@
  *   rack    位置    Server/NetworkDevice/StorageSystem → Rack
  *   os      运行层  Server → OsHost（本地 Zabbix 主机表）
  */
-import { itopClient } from '../../cmdb-sync/services/itopClient';
+import { cmdbQuery } from '../../../core/cmdb';
 import { osNameMatchesHost } from './zabbixDbMapService';
 import db from '../../../models/database';
 import {
@@ -226,7 +226,7 @@ async function fetchAllCi(org?: string): Promise<RawCi[]> {
       const fields = withOrg
         ? `${fieldsForClass(cls)},org_id`
         : fieldsForClass(cls);
-      const res = await itopClient.getObjects<Record<string, unknown>>(
+      const res = await cmdbQuery.getObjects<Record<string, unknown>>(
         cls, `SELECT ${cls}`, fields,
       );
       if (!res.success || !res.data) {
@@ -321,7 +321,7 @@ interface ItopAdjacency {
  */
 async function fetchItopAdjacency(): Promise<ItopAdjacency[]> {
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'lnkConnectableCIToNetworkDevice',
       'SELECT lnkConnectableCIToNetworkDevice',
       'connectableci_id,networkdevice_id,networkdevice_id_friendlyname,network_port',
@@ -356,7 +356,7 @@ interface AppServiceUse {
 /** 拉 cipipe appdeps 写入的依赖边，失败静默为空，不拖垮整图 */
 async function fetchAppServiceUses(): Promise<AppServiceUse[]> {
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'AppServiceUsesDB', 'SELECT AppServiceUsesDB',
       'appservice_id,dbserver_id,role',
     );

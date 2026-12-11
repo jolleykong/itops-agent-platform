@@ -9,7 +9,7 @@
  * 只返回**有 CI 的组织**：iTop 里 8 条 Organization 多数是演示数据，
  * 全部列出来只会让菜单变成噪声。演示组织一旦挂了资源，自然会出现。
  */
-import { itopClient } from '../../cmdb-sync/services/itopClient';
+import { cmdbQuery } from '../../../core/cmdb';
 import { isDupResidue } from './ciFilters';
 import { logger } from '../../../utils/logger';
 
@@ -46,7 +46,7 @@ export async function buildTenants(force = false): Promise<TenantPayload> {
   const gaps: string[] = [];
   const map = new Map<string, TenantOption>();
   try {
-    const res = await itopClient.getObjects<Record<string, unknown>>(
+    const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'FunctionalCI', 'SELECT FunctionalCI', 'name,org_id,org_id_friendlyname',
     );
     if (!res.success || !res.data) {
