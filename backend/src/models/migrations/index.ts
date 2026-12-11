@@ -140,6 +140,7 @@ import v072DcReportCache from './v072_dc_report_cache';
 import v073AlertCiScope from './v073_alert_ci_scope';
 import v074AiActions from './v074_ai_actions';
 import v075CorrelationStatus from './v075_correlation_status';
+import v076IncidentEvidence from './v076_incident_evidence';
 
 // Helper: wrap sync up/down into async
 function wrapAsync(fn: (db: any) => void): (db: any) => Promise<void> {
@@ -424,6 +425,8 @@ export const ALL_MIGRATIONS: Migration[] = [
   v074AiActions,
   // v075: 关联组状态 +confirmed
   v075CorrelationStatus,
+  // v076: 事件取证包（引用 + 摘要，不存原始大日志）
+  v076IncidentEvidence,
 ];
 
 export function createMigrationManager(db: any): MigrationManager {

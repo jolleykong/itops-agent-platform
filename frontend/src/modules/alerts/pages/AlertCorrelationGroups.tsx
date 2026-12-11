@@ -1,70 +1,32 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   Layers,
-  AlertCircle as _AlertCircle,
-  CheckCircle2,
   Loader2,
-  Search as _Search,
-  Plus as _Plus,
   Link2,
-  Unlink as _Unlink,
-  X,
-  Clock as _Clock,
-  Eye as _Eye,
   ChevronRight,
-  Shield as _Shield,
-  Trash2,
-  Wrench as _Wrench,
   Bell,
-  ExternalLink,
   Zap,
+  X,
 } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../../../lib/api';
 import { useToast } from '../../../contexts/ToastContext';
-import { safeFormatDistance as _safeFormatDistance } from '../../../lib/date';
-
-interface CorrelationGroup {
-  id: string;
-  title: string;
-  status: string;
-  severity: string;
-  alert_count: number;
-  device_ids: string;
-  root_alert_id?: string;
-  auto_detected: number;
-  created_at: string;
-  updated_at: string;
-  resolved_at?: string;
-  member_count: number;
-}
-
-interface GroupMember {
-  id: string;
-  group_id: string;
-  alert_id: string;
-  title?: string;
-  content?: string;
-  severity?: string;
-  source?: string;
-  status?: string;
-  is_root: number;
-  alert_created_at?: string;
-}
+import AlertCorrelationGroupDetail from '../components/AlertCorrelationGroupDetail';
+import { severityColors, statusLabels } from '../components/alertCorrelationTypes';
+import type { CorrelationGroup } from '../components/alertCorrelationTypes';
 
 export default function AlertCorrelationGroups() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || 'all');
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [showGroupDetail, setShowGroupDetail] = useState(false);
 
   // 关联组列表
-  const { data: groupsData, isLoading } = useQuery({
+  const { data: groupsData, isLoading, isError, error } = useQuery({
     queryKey: ['alert-correlation-groups', statusFilter],
     queryFn: () =>
       api
@@ -78,63 +40,11 @@ export default function AlertCorrelationGroups() {
   });
 
   const groups = groupsData?.groups || [];
-  const _total = groupsData?.total || 0;
 
   // 统计数据
   const { data: stats } = useQuery({
     queryKey: ['alert-correlation-stats'],
     queryFn: () => api.get('/alert-correlation/stats').then((r) => r.data),
-  });
-
-  // 选中组详情
-  const { data: groupDetail } = useQuery({
-    queryKey: ['alert-correlation-group-detail', selectedGroupId],
-    queryFn: () => api.get(`/alert-correlation/groups/${selectedGroupId}`).then((r) => r.data),
-    enabled: !!selectedGroupId,
-  });
-
-  // 确认组（open → confirmed）
-  const confirmGroup = useMutation({
-    mutationFn: (groupId: string) => api.post(`/alert-correlation/groups/${groupId}/confirm`, {}),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-stats'] });
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-group-detail'] });
-      toast.success('关联组已确认');
-    },
-  });
-
-  // 关闭组（→ closed）
-  const closeGroup = useMutation({
-    mutationFn: (groupId: string) => api.post(`/alert-correlation/groups/${groupId}/close`, {}),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-stats'] });
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-group-detail'] });
-      toast.success('关联组已关闭');
-    },
-  });
-
-  // 解决组
-  const resolveGroup = useMutation({
-    mutationFn: (groupId: string) => api.post(`/alert-correlation/groups/${groupId}/resolve`, {}),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-stats'] });
-      toast.success('关联组已标记为已解决');
-    },
-  });
-
-  // 删除组
-  const deleteGroup = useMutation({
-    mutationFn: (groupId: string) => api.delete(`/alert-correlation/groups/${groupId}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-groups'] });
-      queryClient.invalidateQueries({ queryKey: ['alert-correlation-stats'] });
-      setSelectedGroupId(null);
-      setShowGroupDetail(false);
-      toast.success('关联组已删除');
-    },
   });
 
   // 触发自动关联
@@ -146,20 +56,8 @@ export default function AlertCorrelationGroups() {
       const grouped = (res as { data?: { data?: { grouped?: number } } }).data?.data?.grouped ?? 0;
       toast.success(`自动关联完成: ${grouped} 条告警已分组`);
     },
+    onError: (err: Error) => toast.error(`自动关联失败：${err.message || '未知错误'}`),
   });
-
-  const severityColors: Record<string, string> = {
-    critical: 'bg-status-failed/10 text-status-failed border-status-failed/30',
-    high: 'bg-orange-500/10 text-orange-400 border-orange-500/30',
-    medium: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/30',
-    low: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
-  };
-
-  const statusLabels: Record<string, string> = {
-    open: '待处理',
-    resolved: '已解决',
-    closed: '已关闭',
-  };
 
   return (
     <div className="h-full overflow-auto p-6">
@@ -230,6 +128,11 @@ export default function AlertCorrelationGroups() {
           <div className="flex items-center justify-center py-16">
             <Loader2 className="w-8 h-8 animate-spin text-text-tertiary" />
           </div>
+        ) : isError ? (
+          <div className="flex items-start gap-2 p-4 rounded-xl border border-status-failed/30 bg-status-failed/5 text-status-failed text-sm">
+            <X className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <span>关联组列表加载失败：{(error as Error)?.message || '接口无返回'}</span>
+          </div>
         ) : groups.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-text-tertiary">
             <Layers className="w-12 h-12 mb-3 opacity-30" />
@@ -291,7 +194,9 @@ export default function AlertCorrelationGroups() {
                             'text-xs px-2 py-0.5 rounded-full',
                             group.status === 'open'
                               ? 'bg-yellow-500/10 text-yellow-400'
-                              : 'bg-emerald-500/10 text-emerald-400',
+                              : group.status === 'confirmed'
+                                ? 'bg-blue-500/10 text-blue-400'
+                                : 'bg-emerald-500/10 text-emerald-400',
                           )}
                         >
                           {statusLabels[group.status] || group.status}
@@ -324,154 +229,16 @@ export default function AlertCorrelationGroups() {
         )}
       </div>
 
-      {/* 详情模态框 */}
-      {showGroupDetail && groupDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-surface rounded-xl border border-border p-6 w-full max-w-3xl shadow-2xl max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="font-medium text-text-primary text-lg">
-                <span className="flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-purple-400" />
-                  {groupDetail.group?.title}
-                </span>
-              </h3>
-              <button
-                onClick={() => setShowGroupDetail(false)}
-                className="p-1 text-text-tertiary hover:text-text-primary transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              {/* 组信息 */}
-              <div className="flex flex-wrap gap-3">
-                <span
-                  className={clsx(
-                    'text-xs px-2.5 py-1 rounded-full border',
-                    severityColors[groupDetail.group?.severity] || 'bg-slate-500/10 text-slate-400',
-                  )}
-                >
-                  {groupDetail.group?.severity}
-                </span>
-                <span
-                  className={clsx(
-                    'text-xs px-2.5 py-1 rounded-full',
-                    groupDetail.group?.status === 'open'
-                      ? 'bg-yellow-500/10 text-yellow-400'
-                      : 'bg-emerald-500/10 text-emerald-400',
-                  )}
-                >
-                  {statusLabels[groupDetail.group?.status] || groupDetail.group?.status}
-                </span>
-                <span className="text-xs text-text-secondary bg-background px-2.5 py-1 rounded-full">
-                  {groupDetail.members?.length || 0} 条告警
-                </span>
-                {groupDetail.group?.auto_detected === 1 && (
-                  <span className="text-xs text-purple-400 bg-purple-500/10 px-2.5 py-1 rounded-full">
-                    自动关联
-                  </span>
-                )}
-                <span className="text-xs text-text-secondary bg-background px-2.5 py-1 rounded-full">
-                  创建于{' '}
-                  {groupDetail.group?.created_at
-                    ? new Date(groupDetail.group.created_at).toLocaleString()
-                    : ''}
-                </span>
-              </div>
-
-              {/* 成员告警列表 */}
-              <h4 className="text-sm font-medium text-text-primary mt-4">关联告警</h4>
-              <div className="space-y-2">
-                {(groupDetail.members || []).map((member: GroupMember) => (
-                  <div
-                    key={member.id}
-                    className={clsx(
-                      'p-3 rounded-lg border',
-                      member.is_root
-                        ? 'bg-purple-500/5 border-purple-500/30'
-                        : 'bg-background border-border/50',
-                    )}
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {member.is_root && (
-                          <span className="text-xs text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-full flex-shrink-0">
-                            根因
-                          </span>
-                        )}
-                        <div
-                          className={clsx(
-                            'text-xs px-2 py-0.5 rounded-full flex-shrink-0',
-                            severityColors[member.severity || 'low'],
-                          )}
-                        >
-                          {member.severity}
-                        </div>
-                        <p className="text-sm text-text-primary truncate">{member.title}</p>
-                      </div>
-                      <button
-                        onClick={() => navigate(`/alerts?highlight=${member.alert_id}`)}
-                        className="flex-shrink-0 p-1 text-text-tertiary hover:text-primary transition-colors"
-                        title="查看告警"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    {member.content && (
-                      <p className="text-xs text-text-secondary mt-1 ml-1 line-clamp-2">
-                        {member.content}
-                      </p>
-                    )}
-                    <div className="text-xs text-text-tertiary mt-1 ml-1">
-                      {member.alert_created_at
-                        ? new Date(member.alert_created_at).toLocaleString()
-                        : ''}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* 操作按钮 */}
-            <div className="flex items-center justify-end gap-2 mt-6 pt-4 border-t border-border">
-              {groupDetail.group?.status === 'open' && (
-                <button
-                  onClick={() => confirmGroup.mutate(groupDetail.group.id)}
-                  className="px-4 py-2 bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 rounded-lg hover:bg-yellow-500/20 transition-all text-sm flex items-center gap-2"
-                >
-                  <_Shield className="w-4 h-4" />
-                  确认事件
-                </button>
-              )}
-              {(groupDetail.group?.status === 'open' || groupDetail.group?.status === 'confirmed') && (
-                <button
-                  onClick={() => resolveGroup.mutate(groupDetail.group.id)}
-                  className="px-4 py-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg hover:bg-emerald-500/20 transition-all text-sm flex items-center gap-2"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  标记已解决
-                </button>
-              )}
-              {groupDetail.group?.status === 'resolved' && (
-                <button
-                  onClick={() => closeGroup.mutate(groupDetail.group.id)}
-                  className="px-4 py-2 bg-slate-500/10 border border-slate-500/30 text-slate-400 rounded-lg hover:bg-slate-500/20 transition-all text-sm flex items-center gap-2"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  关闭事件
-                </button>
-              )}
-              <button
-                onClick={() => deleteGroup.mutate(groupDetail.group.id)}
-                className="px-4 py-2 bg-status-failed/10 border border-status-failed/30 text-status-failed rounded-lg hover:bg-status-failed/20 transition-all text-sm flex items-center gap-2"
-              >
-                <Trash2 className="w-4 h-4" />
-                删除组
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* 详情模态框：详情 / 事件回溯 / 取证包 */}
+      {showGroupDetail && selectedGroupId && (
+        <AlertCorrelationGroupDetail
+          groupId={selectedGroupId}
+          onClose={() => setShowGroupDetail(false)}
+          onDeleted={() => {
+            setSelectedGroupId(null);
+            setShowGroupDetail(false);
+          }}
+        />
       )}
     </div>
   );

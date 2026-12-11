@@ -56,6 +56,8 @@ export { automataTrustRepo } from './automataTrust';
 export type { AutomataTrustRecord } from './automataTrust';
 export { probeStatsRepo } from './probeStats';
 export type { ProbeExecutionStatsRecord } from './probeStats';
+export { evidenceRepo } from './evidence';
+export type { IncidentEvidenceRecord, IncidentEvidenceInsertInput } from './evidence';
 
 import { deviceAssociationsRepo } from './deviceAssociations';
 import { correlationsRepo } from './correlations';
@@ -66,6 +68,7 @@ import { webhookLogsRepo } from './webhookLogs';
 import { processingRecordsRepo } from './processingRecords';
 import { alertConfigsRepo } from './alertConfigs';
 import { autoAnalysisRepo } from './autoAnalysis';
+import { evidenceRepo } from './evidence';
 import * as core from './coreAlerts';
 
 // ── 主 repository（聚合原有方法 + 子 repository）──
@@ -86,4 +89,5 @@ export const alertRepository = {
   processingRecords: processingRecordsRepo,
   alertConfigs: alertConfigsRepo,
   autoAnalysis: autoAnalysisRepo,
+  evidence: evidenceRepo,
 };

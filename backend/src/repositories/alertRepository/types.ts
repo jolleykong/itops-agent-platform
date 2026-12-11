@@ -59,7 +59,7 @@ export interface AlertDeviceAssociationInput {
 export interface AlertCorrelationGroupRecord {
   id: string;
   title: string;
-  status: 'open' | 'resolved' | 'closed';
+  status: 'open' | 'confirmed' | 'resolved' | 'closed';
   root_alert_id?: string | null;
   alert_count: number;
   device_ids?: string | null;
@@ -68,6 +68,10 @@ export interface AlertCorrelationGroupRecord {
   root_cause?: string | null;
   created_at: string;
   updated_at: string;
+  resolved_at?: string | null;
+  /** 事件状态时间（v076 补记录；历史组可能为空） */
+  confirmed_at?: string | null;
+  closed_at?: string | null;
 }
 
 export interface AlertCorrelationGroupCreateInput {

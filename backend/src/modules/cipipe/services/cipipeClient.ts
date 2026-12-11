@@ -51,3 +51,39 @@ export async function cipipeGet<T = unknown>(
     };
   }
 }
+
+// ── 取证包用的只读接口（2026-12-11） ──
+
+export interface CipipeCiBrief {
+  id: number;
+  type: string;
+  name: string;
+  org_id: string;
+}
+
+export async function getCipipeCi(
+  ciId: string | number,
+): Promise<CipipeResult<{ ok: boolean; ci?: Record<string, unknown> }>> {
+  return cipipeGet(`/cis/${ciId}`);
+}
+
+export async function getCipipeCiChain(
+  ciId: string | number,
+): Promise<CipipeResult<{ ok: boolean; hops?: unknown[]; gaps?: unknown[] }>> {
+  return cipipeGet(`/cis/${ciId}/chain`);
+}
+
+export async function getCipipeCiImpact(
+  ciId: string | number,
+  depth = 2,
+  direction: 'down' | 'up' | 'both' = 'both',
+): Promise<CipipeResult<{ ok: boolean; nodes?: unknown[]; edges?: unknown[] }>> {
+  return cipipeGet(`/cis/${ciId}/impact`, { depth, direction });
+}
+
+export async function getCipipeAudit(
+  ciId: string | number,
+  limit = 50,
+): Promise<CipipeResult<{ ok: boolean; items?: unknown[] }>> {
+  return cipipeGet('/audit', { ci_id: ciId, limit });
+}

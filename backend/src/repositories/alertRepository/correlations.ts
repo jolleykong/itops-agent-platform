@@ -229,7 +229,9 @@ export const correlationsRepo = {
   confirmGroup(groupId: string, rootCause?: string | null): void {
     db.prepare(`
       UPDATE alert_correlation_groups
-      SET status = 'confirmed', root_cause = COALESCE(?, root_cause), updated_at = datetime('now','localtime')
+      SET status = 'confirmed', root_cause = COALESCE(?, root_cause),
+          confirmed_at = COALESCE(confirmed_at, datetime('now','localtime')),
+          updated_at = datetime('now','localtime')
       WHERE id = ? AND status IN ('open', 'confirmed')
     `).run(rootCause || null, groupId);
   },
@@ -242,6 +244,7 @@ export const correlationsRepo = {
       UPDATE alert_correlation_groups
       SET status = 'closed',
           resolved_at = COALESCE(resolved_at, datetime('now','localtime')),
+          closed_at = COALESCE(closed_at, datetime('now','localtime')),
           updated_at = datetime('now','localtime')
       WHERE id = ?
     `).run(groupId);

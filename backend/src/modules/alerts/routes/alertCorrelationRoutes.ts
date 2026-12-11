@@ -1,6 +1,10 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { alertCorrelationService } from '../services/alertCorrelationService';
+import {
+  incidentEvidenceService,
+  IncidentEvidenceNotFoundError,
+} from '../services/incidentEvidenceService';
 import { requireRole } from '../../../middleware/auth';
 import { logger } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/errorHelpers';
@@ -137,6 +141,43 @@ router.post('/alert-correlation/auto', requireRole('admin'), async (_req: Reques
     res.json({ success: true, data: { grouped: count } });
   } catch (err: unknown) {
     logger.error('Failed to auto-correlate:', err);
+    res.status(500).json({ success: false, error: getErrorMessage(err) });
+  }
+});
+
+// 事件回溯时间线（状态时间 + 成员告警时间）
+router.get('/alert-correlation/groups/:id/timeline', (req: Request, res: Response) => {
+  try {
+    const timeline = incidentEvidenceService.timeline(req.params.id);
+    if (!timeline) return res.status(404).json({ success: false, error: '组不存在' });
+    res.json({ success: true, data: timeline });
+  } catch (err: unknown) {
+    logger.error('Failed to get incident timeline:', err);
+    res.status(500).json({ success: false, error: getErrorMessage(err) });
+  }
+});
+
+// 最新取证包
+router.get('/alert-correlation/groups/:id/evidence', (req: Request, res: Response) => {
+  try {
+    const evidence = incidentEvidenceService.get(req.params.id);
+    res.json({ success: true, data: evidence });
+  } catch (err: unknown) {
+    logger.error('Failed to get incident evidence:', err);
+    res.status(500).json({ success: false, error: getErrorMessage(err) });
+  }
+});
+
+// 采集取证包（operator/admin）
+router.post('/alert-correlation/groups/:id/evidence', requireRole('operator'), async (req: Request, res: Response) => {
+  try {
+    const evidence = await incidentEvidenceService.collect(req.params.id);
+    res.json({ success: true, data: evidence });
+  } catch (err: unknown) {
+    if (err instanceof IncidentEvidenceNotFoundError) {
+      return res.status(404).json({ success: false, error: err.message });
+    }
+    logger.error('Failed to collect incident evidence:', err);
     res.status(500).json({ success: false, error: getErrorMessage(err) });
   }
 });
