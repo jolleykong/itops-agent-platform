@@ -34,6 +34,18 @@ const v064AlertsResolvedColumns: Migration = {
       }
     }
   },
+
+  down: async (db: any) => {
+    // 尽力回滚：SQLite 3.35 以下不支持 DROP COLUMN，失败只记日志。
+    for (const col of ['resolved_at', 'resolved_by', 'resolution_notes']) {
+      try {
+        db.exec(`ALTER TABLE alerts DROP COLUMN ${col}`);
+        logger.info(`↩️ alerts.${col} dropped`);
+      } catch (e) {
+        logger.warn(`alerts.${col} 无法删除（SQLite 版本限制）：${(e as Error).message}`);
+      }
+    }
+  },
 };
 
 export default v064AlertsResolvedColumns;

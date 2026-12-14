@@ -35,6 +35,10 @@ router.get('/', async (req: Request, res: Response) => {
             { force, ttlMs: 10 * 60 * 1000 });
           return res.json({ success: true, data: r.data });
         }
+        if (!org && scope.orgIds.length > 1) {
+          // 多组织用户未选组织时不能回退到 ALL（会跨租户）。
+          return res.status(403).json({ success: false, message: '当前账号关联多个组织，请先选择组织' });
+        }
       }
     }
     const r = await cachedReport(`rs:${org || 'all'}`,

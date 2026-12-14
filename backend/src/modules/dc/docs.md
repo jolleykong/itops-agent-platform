@@ -36,3 +36,5 @@
 - 图节点很多，前端必须做聚合/截断，不要一次渲染上千格。
 - `monitored` 只表示有没有 Zabbix hostid，不表示监控在线；在线状态看 `zbx_available`。
 - 本地 `dc_*` 设备/槽位不是 cipipe 资产副本，不要把两者混成唯一口径。
+- 组织映射先按 `dc_orgs.code ↔ cipipe Organization.code`，再退回名称；只按名称匹配会在组织改名后把机房错归默认组织。
+- `/dc/hierarchy`、`/dc/ci-relations`、`/dc/resource-stats` 对非平台管理员按 `user_org` 收窄；多组织未选组织返回 403，不回退 ALL。

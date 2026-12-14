@@ -19,13 +19,26 @@ import { alertCrudService } from '../services/alertCrudService';
 import { alertProviderRegistry } from '../services/alertProviderRegistry';
 import { alertProcessor } from '../services/AlertProcessor';
 import type { AlertProcessingContext } from '../services/alertProcessingPipeline';
+import { userRepository } from '../../../repositories';
 import { logger } from '../../../utils/logger';
 
 const router = Router();
 
+/** 非平台管理员的 org 收窄；平台管理员返回 undefined（不过滤）。 */
+function alertOrgScope(req: Request): string[] | undefined {
+  const uid = (req as Request & { user?: { id: string } }).user?.id;
+  if (!uid) return [];
+  const scope = userRepository.getScope(uid);
+  return scope.isPlatformAdmin ? undefined : scope.orgIds;
+}
+
 router.get('/', (req: Request, res: Response) => {
   try {
-    const alerts = alertCrudService.listAlerts(req.query as { status?: string; severity?: string; limit?: string });
+    const orgIds = alertOrgScope(req);
+    const alerts = alertCrudService.listAlerts({
+      ...(req.query as { status?: string; severity?: string; limit?: string }),
+      orgIds,
+    });
     res.json({ success: true, data: alerts });
   } catch {
     res.status(500).json({ success: false, error: 'Failed to fetch alerts' });
@@ -37,6 +50,10 @@ router.get('/:id', (req: Request, res: Response) => {
     const alert = alertCrudService.getAlertById(req.params.id);
     if (!alert) {
       return res.status(404).json({ success: false, error: 'Alert not found' });
+    }
+    const orgIds = alertOrgScope(req);
+    if (orgIds && (!alert.org_id || !orgIds.includes(alert.org_id))) {
+      return res.status(403).json({ success: false, error: '无权访问该告警' });
     }
     res.json({ success: true, data: alert });
   } catch {

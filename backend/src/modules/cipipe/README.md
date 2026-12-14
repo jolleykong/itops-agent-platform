@@ -28,6 +28,7 @@ cipipe 0.11.5 起四个账单接口都支持 `source=`（单源或逗号分隔�
 - aiops 侧：非平台管理员只能看自己 org，单 org 自动收窄，多 org 未选返回 403，绝不向 cipipe 请求 ALL；
 - 平台管理员可请求 ALL，但是否放行由 cipipe 侧配置 `billing_all_scope` 决定；
 - aiops 通过 `CIPIPE_PASS` 或 `CIPIPE_TOKEN` 提供账单身份，不能用前端用户 token 代替。
+- `/cipipe/cis`、`/cipipe/lifecycle`、`/cipipe/cis/:id`、`/cipipe/cis/:id/impact`、`/cipipe/platform-stats` 同样先做 org 收窄：非平台管理员只能看本组织（多组织未选 → 403），详情按 CI 的 `org_id` 校验。
 
 ## 安全说明
 

@@ -128,7 +128,7 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
     const res = await cmdbQuery.getObjects<Record<string, unknown>>(
       'Organization',
       'SELECT Organization',
-      'name',
+      'name,code',
     );
     if (res.success && res.data) {
       for (const [objKey, entry] of Object.entries(res.data.objects)) {
@@ -160,14 +160,29 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
     .all() as Array<{ id: string; name: string; org_id: string | null }>;
   const roomByName = new Map(dcRoomRows.map((r) => [r.name.trim(), r]));
   const dcOrgRows = db
-    .prepare('SELECT id, name FROM dc_orgs')
-    .all() as Array<{ id: string; name: string }>;
+    .prepare('SELECT id, name, code FROM dc_orgs')
+    .all() as Array<{ id: string; name: string; code: string | null }>;
   const dcOrgNameById = new Map(dcOrgRows.map((o) => [o.id, o.name.trim()]));
+  const dcOrgCodeById = new Map(
+    dcOrgRows
+      .filter((o) => (o.code || '').trim())
+      .map((o) => [o.id, (o.code || '').trim().toLowerCase()]),
+  );
   const orgByName = new Map(orgRows.map((o) => [o.name.trim().toLowerCase(), o.id]));
+  const orgByCode = new Map(
+    orgRows
+      .filter((o) => (o.code || '').trim())
+      .map((o) => [(o.code || '').trim().toLowerCase(), o.id]),
+  );
   const defaultOrgId = orgRows[0]?.id ?? 'org-default';
-  /** dc_rooms.org_id → dc_orgs.name → cipipe Organization.name（同一套组织口径） */
+  /**
+   * dc_rooms.org_id → dc_orgs → cipipe Organization。
+   * 先按稳定 code 匹配，再退回 name：组织改名不应改变归属。
+   */
   const mapRoomOrg = (dcOrgId: string | null | undefined): string | undefined => {
     if (!dcOrgId) return undefined;
+    const code = dcOrgCodeById.get(dcOrgId);
+    if (code && orgByCode.has(code)) return orgByCode.get(code);
     const name = dcOrgNameById.get(dcOrgId)?.trim().toLowerCase();
     return name ? orgByName.get(name) : undefined;
   };
@@ -191,7 +206,7 @@ export async function buildHierarchy(force = false): Promise<HierarchyPayload> {
         if (!dcRoom) {
           gaps.push(`cipipe 机房「${name}」在 dc_rooms 里没有对应记录，已暂归默认组织`);
         } else if (!mapRoomOrg(dcRoom.org_id)) {
-          gaps.push(`机房「${name}」的 dc_orgs 名称在 cipipe 组织里不存在，已暂归默认组织`);
+          gaps.push(`机房「${name}」的 dc_orgs 在 cipipe 组织里按 code/名称都匹配不到，已暂归默认组织`);
         }
         roomList.push({
           id,

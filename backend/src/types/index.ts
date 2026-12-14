@@ -39,6 +39,14 @@ export interface WorkflowNode {
     prompt?: string;
     inputKey?: string;
     outputKey?: string;
+    /** 服务器命令节点：目标服务器（修复类命令必须唯一） */
+    serverId?: string;
+    /** 服务器命令节点：要执行的命令原文 */
+    command?: string;
+    /** 审批时的命令 SHA-256；执行前必须与 command 一致 */
+    commandHash?: string;
+    /** 修复类命令：禁止退化成“全部启用服务器” */
+    requireSingleServer?: boolean;
   };
   position: {
     x: number;

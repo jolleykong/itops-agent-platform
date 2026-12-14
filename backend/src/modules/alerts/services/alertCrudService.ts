@@ -51,8 +51,8 @@ export const alertCrudService = {
   /**
    * 列表查询，自动校验 status/severity/limit 参数
    */
-  listAlerts(query: { status?: string; severity?: string; limit?: string }): AlertRecord[] {
-    return alertRepository.getAll(parseFilters(query));
+  listAlerts(query: { status?: string; severity?: string; limit?: string; orgIds?: string[] }): AlertRecord[] {
+    return alertRepository.getAll({ ...parseFilters(query), orgIds: query.orgIds });
   },
 
   /**

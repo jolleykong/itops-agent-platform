@@ -4,6 +4,8 @@
 export interface AlertFilters {
   status?: 'new' | 'acknowledged' | 'resolved';
   severity?: 'critical' | 'high' | 'medium' | 'low';
+  /** 租户收窄：非平台管理员只查自己组织；空数组=不允许任何 org 行 */
+  orgIds?: string[];
   limit?: number;
 }
 

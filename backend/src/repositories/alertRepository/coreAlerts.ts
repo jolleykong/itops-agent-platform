@@ -20,6 +20,14 @@ export function getAll(filters: AlertFilters = {}): AlertRecord[] {
     conditions.push('severity = ?');
     params.push(filters.severity);
   }
+  if (filters.orgIds) {
+    if (filters.orgIds.length === 0) {
+      conditions.push('1 = 0');
+    } else {
+      conditions.push(`org_id IN (${filters.orgIds.map(() => '?').join(',')})`);
+      params.push(...filters.orgIds);
+    }
+  }
 
   let query = 'SELECT * FROM alerts';
   if (conditions.length > 0) {

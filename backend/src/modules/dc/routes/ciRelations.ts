@@ -33,12 +33,16 @@ router.get('/', async (req: Request, res: Response) => {
           const forced = scope.orgIds[0];
           const summary = req.query.summary === '1' || req.query.summary === 'true';
           const key = `rel:${summary ? 'summary' : 'graph'}:${includeDup ? 1 : 0}:${forced}`;
-          const r = await cachedReport(key,
-            () => summary
-              ? buildRelationSummary(includeDup, true, forced)
-              : buildRelationGraph(includeDup, true, forced),
-            { force, ttlMs: 10 * 60 * 1000 });
+          const cacheOpts = { force, ttlMs: 10 * 60 * 1000 };
+          // 分开调用，避免 summary/graph 两种返回类型合并成 union。
+          const r = summary
+            ? await cachedReport(key, () => buildRelationSummary(includeDup, true, forced), cacheOpts)
+            : await cachedReport(key, () => buildRelationGraph(includeDup, true, forced), cacheOpts);
           return res.json({ success: true, data: r.data });
+        }
+        if (!org && scope.orgIds.length > 1) {
+          // 多组织用户未选组织时不能回退到 ALL（会跨租户）。
+          return res.status(403).json({ success: false, message: '当前账号关联多个组织，请先选择组织' });
         }
       }
     }

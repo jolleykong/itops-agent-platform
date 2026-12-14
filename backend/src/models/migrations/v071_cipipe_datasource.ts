@@ -46,6 +46,11 @@ const v071CipipeDatasource: Migration = {
       }
     }
   },
+
+  down: async (_db: any) => {
+    // 故意不删除 CIPIPE_*：值可能已被用户修改，且旧 ITOP_* 键仍在，回滚只需改读取优先级。
+    logger.info('↩️ cipipe datasource migration down: CIPIPE_* keys kept (no destructive rollback)');
+  },
 };
 
 export default v071CipipeDatasource;

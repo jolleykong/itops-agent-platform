@@ -122,6 +122,8 @@ router.get('/host-coverage', async (req: Request, res: Response) => {
         }
         if (!org && scope.orgIds.length === 1) {
           org = scope.orgIds[0];
+        } else if (!org && scope.orgIds.length > 1) {
+          return res.status(403).json({ success: false, message: '当前账号关联多个组织，请先选择组织' });
         }
       }
     }

@@ -270,7 +270,7 @@ function parseKernel(raw: string): ParsedKernel | null {
   }
 
   // 兜底：取第一个像版本号的串
-  m = s.match(/(\d+\.\d+(?:[.\-][\w.]+)?)/);
+  m = s.match(/(\d+\.\d+(?:[.-][\w.]+)?)/);
   if (m) {
     const mm = m[1].match(/^(\d+\.\d+)/);
     return { kind: 'linux', major: mm ? mm[1] : m[1], full: m[1] };
@@ -320,6 +320,8 @@ export async function buildResourceStats(
   orgId?: string,
 ): Promise<ResourceStats> {
   const org = (orgId ?? '').trim();
+  // gaps 在函数前部（OS 统计）就会 push，必须在任何使用之前声明，避免 TDZ。
+  const gaps: string[] = [];
   const cacheKey = org ? `org:${org}` : 'all';
   const hit = cache.get(cacheKey);
   if (!force && hit && Date.now() - hit.at < CACHE_TTL_MS) {
@@ -370,13 +372,13 @@ export async function buildResourceStats(
   ]) {
     for (const e of rows) {
       const id = parseObjectId(e.key);
-      if (id != null) scopeIds.add(id);
+      if (id !== null && id !== undefined) scopeIds.add(id);
     }
   }
   const storageIds = new Set<number>();
   for (const e of scopeStorage) {
     const id = parseObjectId(e.key);
-    if (id != null) storageIds.add(id);
+    if (id !== null && id !== undefined) storageIds.add(id);
   }
 
   // 剔除同步重复残渣（__DUP_*）：它们不是独立资产。
@@ -642,7 +644,6 @@ export async function buildResourceStats(
   const ciTotal = typeList.reduce((s, t) => s + t.count, 0) || functionalCiTotal;
 
   // ---- 数据缺口 ----
-  const gaps: string[] = [];
   if (org) {
     gaps.push(`租户视图：只统计 organization=${org} 下的 CI；在线状态与内核来自 cipipe 已采集属性。`);
   }

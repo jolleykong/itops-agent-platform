@@ -36,6 +36,12 @@ const v072DcReportCache: Migration = {
       `);
     }
   },
+
+  down: async (db: any) => {
+    // 只删缓存表，不涉及业务数据。
+    db.exec('DROP TABLE IF EXISTS dc_report_cache');
+    logger.info('↩️ dc_report_cache dropped');
+  },
 };
 
 export default v072DcReportCache;
