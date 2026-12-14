@@ -25,7 +25,7 @@ export default function AlertDetailPanel({
             ? 'bg-gradient-to-r from-amber-500/10 to-red-500/10'
             : hasProcessRecords(processResult)
               ? 'bg-gradient-to-r from-green-500/10 to-blue-500/10'
-              : 'bg-gradient-to-r from-blue-500/10 to-purple-500/10'
+              : 'bg-gradient-to-r from-primary/10 to-purple-500/10'
         }`}>
           <h3 className="text-lg font-semibold text-text-primary flex items-center gap-2">
             {processResult.error ? (
@@ -33,7 +33,7 @@ export default function AlertDetailPanel({
             ) : hasProcessRecords(processResult) ? (
               <CheckCircle2 className="w-5 h-5 text-green-500" />
             ) : (
-              <Play className="w-5 h-5 text-blue-500" />
+              <Play className="w-5 h-5 text-primary" />
             )}
             告警处理结果
           </h3>

@@ -80,7 +80,7 @@ export function EditConfigModal({
               required
               value={configName}
               onChange={(e) => setConfigName(e.target.value)}
-              className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-blue-500 transition-all"
+              className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-primary transition-all"
               placeholder="例如: 生产环境 Prometheus"
             />
           </div>
@@ -118,7 +118,7 @@ export function EditConfigModal({
                             [field.key]: e.target.value === 'true',
                           })
                         }
-                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-blue-500 text-sm"
+                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-primary text-sm"
                       >
                         <option value="true">是</option>
                         <option value="false">否</option>
@@ -132,7 +132,7 @@ export function EditConfigModal({
                             [field.key]: e.target.value,
                           })
                         }
-                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-blue-500 text-sm"
+                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-primary text-sm"
                       >
                         <option value="">请选择</option>
                         {field.enum.map((v) => (
@@ -151,7 +151,7 @@ export function EditConfigModal({
                             [field.key]: Number(e.target.value),
                           })
                         }
-                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-blue-500 text-sm"
+                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-primary text-sm"
                         placeholder={`请输入${field.label}`}
                       />
                     ) : field.key.includes('url') || field.key.includes('endpoint') ? (
@@ -164,7 +164,7 @@ export function EditConfigModal({
                             [field.key]: e.target.value,
                           })
                         }
-                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-blue-500 text-sm font-mono"
+                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-primary text-sm font-mono"
                         placeholder={`https://...`}
                       />
                     ) : field.key.includes('token') ||
@@ -179,7 +179,7 @@ export function EditConfigModal({
                             [field.key]: e.target.value,
                           })
                         }
-                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-blue-500 text-sm"
+                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-primary text-sm"
                         placeholder="请输入（自动加密存储）"
                       />
                     ) : (
@@ -192,7 +192,7 @@ export function EditConfigModal({
                             [field.key]: e.target.value,
                           })
                         }
-                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-blue-500 text-sm"
+                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-primary text-sm"
                         placeholder={`请输入${field.label}`}
                       />
                     )}
@@ -274,7 +274,7 @@ export function EditConfigModal({
               id="config-enabled"
               checked={configEnabled}
               onChange={(e) => setConfigEnabled(e.target.checked)}
-              className="w-5 h-5 text-blue-600 bg-slate-800 border-slate-600 rounded focus:ring-blue-500"
+              className="w-5 h-5 text-primary bg-slate-800 border-slate-600 rounded focus:ring-primary"
             />
             <label htmlFor="config-enabled" className="text-sm text-slate-200">
               启用此告警源（启用后 Webhook 地址才会生效）
@@ -293,7 +293,7 @@ export function EditConfigModal({
             <button
               type="submit"
               disabled={createPending || updatePending}
-              className="px-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-all font-medium shadow-sm"
+              className="px-5 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 disabled:opacity-50 transition-all font-medium shadow-sm"
             >
               {createPending || updatePending
                 ? '保存中...'

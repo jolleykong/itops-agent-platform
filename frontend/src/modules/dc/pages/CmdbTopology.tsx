@@ -380,13 +380,13 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
         </div>
         <div className="flex items-center gap-2">
           <button
-            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'topology' ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'}`}
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'topology' ? 'border-primary text-primary bg-primary/5' : 'border-border text-text-secondary'}`}
             onClick={() => setTab('topology')}
           >
             多维度拓扑
           </button>
           <button
-            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'db' ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'}`}
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'db' ? 'border-primary text-primary bg-primary/5' : 'border-border text-text-secondary'}`}
             onClick={() => setTab('db')}
             title="数据库属于服务链，入口独立于机柜（物理链因宿主缺机柜归属而看不到 DB 层）"
           >
@@ -398,7 +398,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
             )}
           </button>
           <button
-            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'virtual' ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'}`}
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'virtual' ? 'border-primary text-primary bg-primary/5' : 'border-border text-text-secondary'}`}
             onClick={() => setTab('virtual')}
             title="虚拟机不占 U，位置链上不可见；本视图从平台/宿主进入，不依赖机柜"
           >
@@ -410,7 +410,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
             )}
           </button>
           <button
-            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'overview' ? 'border-blue-500 text-blue-600 bg-blue-500/5' : 'border-border text-text-secondary'}`}
+            className={`px-3 py-1.5 text-[12.5px] rounded border ${tab === 'overview' ? 'border-primary text-primary bg-primary/5' : 'border-border text-text-secondary'}`}
             onClick={() => setTab('overview')}
           >
             概览统计
@@ -493,7 +493,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
             </div>
           )}
 
-          <div className="mb-3 rounded-lg border border-dashed border-blue-500/30 bg-blue-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
+          <div className="mb-3 rounded-lg border border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
             <b>树状展开</b>：中心 CI 在左，六条关系轴（宿主 / 网络 / 存储 / 数据库 / 位置 / 运行层）
             按层向右生长，同轴相邻、连线正交不交叉。单击节点看右侧<b>平级列表</b>（含被树折叠的全部关系），
             双击把它挪到中心重新展开。上方选「组织 + 机房」后，画布以该机房为根，
@@ -558,10 +558,10 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
               </thead>
               <tbody>
                 {dbView.clusters.map(c => (
-                  <tr key={c.key} className="border-b border-border/50 hover:bg-blue-500/5">
+                  <tr key={c.key} className="border-b border-border/50 hover:bg-primary/5">
                     <td className="px-3 py-1.5">
                       <button
-                        className="text-blue-600 hover:underline"
+                        className="text-primary hover:underline"
                         onClick={() => { setCenterKey(c.key); setTab('topology'); }}
                       >
                         {c.name}
@@ -578,7 +578,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
                     </td>
                     <td className="px-3 py-1.5 text-right">
                       <button
-                        className="px-2 py-0.5 rounded border border-border text-[11.5px] text-text-secondary hover:border-blue-500 hover:text-blue-600"
+                        className="px-2 py-0.5 rounded border border-border text-[11.5px] text-text-secondary hover:border-primary hover:text-primary"
                         onClick={() => { setCenterKey(c.key); setTab('topology'); }}
                       >
                         展开
@@ -620,7 +620,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
                     <td className="px-3 py-1.5">
                       {g.hostKey ? (
                         <button
-                          className="text-blue-600 hover:underline text-left"
+                          className="text-primary hover:underline text-left"
                           onClick={() => { setCenterKey(g.hostKey); setTab('topology'); }}
                         >
                           {g.hostName}
@@ -641,7 +641,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
                           return (
                             <button
                               key={m.key}
-                              className="px-1.5 py-0.5 rounded border border-border hover:border-blue-500 text-[11.5px] text-text-primary"
+                              className="px-1.5 py-0.5 rounded border border-border hover:border-primary text-[11.5px] text-text-primary"
                               onClick={() => { setCenterKey(m.key); setTab('topology'); }}
                               title={m.ip ? `${m.name} · ${m.ip}` : m.name}
                             >
@@ -670,7 +670,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
             </table>
           </div>
 
-          <div className="mt-3 rounded-lg border border-dashed border-blue-500/30 bg-blue-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
+          <div className="mt-3 rounded-lg border border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
             数据库是<b>服务链</b>：集群（共享监听入口）→ 实例 → 宿主。它不占机柜容量，
             也不该靠位置链来找。位置链（机房 → 机柜 → 设备）只表达物理归属，
             两者在宿主处交汇。
@@ -730,7 +730,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
               </thead>
               <tbody>
                 {virtualView.platforms.map(p => (
-                  <tr key={p.platform} className="border-b border-border/50 hover:bg-blue-500/5">
+                  <tr key={p.platform} className="border-b border-border/50 hover:bg-primary/5">
                     <td className="px-3 py-1.5">
                       <span className="text-text-primary">{p.label}</span>
                       {p.hint && <span className="ml-1.5 text-[11px] text-text-secondary">（{p.hint}）</span>}
@@ -746,7 +746,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
                     </td>
                     <td className="px-3 py-1.5 text-right">
                       <button
-                        className="px-2 py-0.5 rounded border border-border text-[11.5px] text-text-secondary hover:border-blue-500 hover:text-blue-600 disabled:opacity-40"
+                        className="px-2 py-0.5 rounded border border-border text-[11.5px] text-text-secondary hover:border-primary hover:text-primary disabled:opacity-40"
                         disabled={p.hosts.length === 0}
                         onClick={() => { setCenterKey(p.hosts[0].key); setTab('topology'); }}
                       >
@@ -789,7 +789,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
                   <tr key={h.key} className="border-b border-border/50 align-top">
                     <td className="px-3 py-1.5">
                       <button
-                        className="text-blue-600 hover:underline text-left"
+                        className="text-primary hover:underline text-left"
                         onClick={() => { setCenterKey(h.key); setTab('topology'); }}
                       >
                         {h.name}
@@ -799,7 +799,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
                     <td className="px-3 py-1.5">
                       {h.physicalKey ? (
                         <button
-                          className="text-blue-600 hover:underline text-left"
+                          className="text-primary hover:underline text-left"
                           onClick={() => { setCenterKey(h.physicalKey!); setTab('topology'); }}
                         >
                           {h.physicalName}
@@ -816,7 +816,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
                     <td className="px-3 py-1.5">
                       {h.vms.length > 0 ? (
                         <button
-                          className="px-1.5 py-0.5 rounded border border-border hover:border-blue-500 text-[11.5px] text-text-primary"
+                          className="px-1.5 py-0.5 rounded border border-border hover:border-primary text-[11.5px] text-text-primary"
                           onClick={() => { setCenterKey(h.vms[0]); setTab('topology'); }}
                           title="点开后在主拓扑查看全部 VM"
                         >
@@ -839,7 +839,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
             </table>
           </div>
 
-          <div className="mt-3 rounded-lg border border-dashed border-blue-500/30 bg-blue-500/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
+          <div className="mt-3 rounded-lg border border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-[11.5px] text-text-secondary leading-relaxed">
             超融合不是三层：KVM 直接装裸机，<b>虚拟化宿主就是物理机本身</b>，
             Server 与 Hypervisor 两个视角以 runs_on 关联、不合并。VM 不占 U；
             位置链与虚拟化在宿主处交汇。平台归属由 cipipe 治理（人工覆盖优先）。
@@ -877,7 +877,7 @@ export default function CmdbTopology({ embedded = false }: { embedded?: boolean 
                         <td className="py-1 text-text-secondary w-20">{label}</td>
                         <td className="py-1">
                           <div className="h-1.5 rounded bg-border/40 overflow-hidden">
-                            <div className="h-full rounded bg-blue-500" style={{ width: `${pct}%` }} />
+                            <div className="h-full rounded bg-primary" style={{ width: `${pct}%` }} />
                           </div>
                         </td>
                         <td className="py-1 text-right w-24 text-text-secondary">{v}（{pct}%）</td>

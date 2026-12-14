@@ -25,6 +25,14 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+/** #rrggbb → "r g b"，供 Tailwind rgb(var(--color-primary-rgb) / <alpha>) 使用 */
+function hexToRgbTriplet(hex: string): string {
+  const raw = hex.replace('#', '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  const n = parseInt(full, 16);
+  return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeType>(() => {
     const saved = localStorage.getItem('theme');
@@ -53,9 +61,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [theme]);
 
   // 品牌主色写进 CSS 变量，Tailwind 的 primary/bg-primary/text-primary 跟随。
+  // 同时写 rgb 三元组，让 bg-primary/10 这类透明度修饰符可用。
   // 状态色变量（--color-success/warning/error/info）不在此处改动。
   useEffect(() => {
-    document.documentElement.style.setProperty('--color-primary', brandPrimary(brand, theme));
+    const primary = brandPrimary(brand, theme);
+    const root = document.documentElement;
+    root.style.setProperty('--color-primary', primary);
+    root.style.setProperty('--color-primary-rgb', hexToRgbTriplet(primary));
     localStorage.setItem(BRAND_STORAGE_KEY, brand);
   }, [brand, theme]);
 

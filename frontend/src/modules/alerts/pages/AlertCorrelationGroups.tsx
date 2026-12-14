@@ -76,7 +76,7 @@ export default function AlertCorrelationGroups() {
         {/* 统计 + 操作 */}
         <div className="grid grid-cols-5 gap-4">
           {[
-            { label: '总关联组', value: stats?.total_groups || 0, color: 'text-blue-400' },
+            { label: '总关联组', value: stats?.total_groups || 0, color: 'text-primary' },
             { label: '待处理', value: stats?.open_groups || 0, color: 'text-status-failed' },
             { label: '已解决', value: stats?.resolved_groups || 0, color: 'text-status-success' },
             { label: '自动发现', value: stats?.auto_detected || 0, color: 'text-purple-400' },

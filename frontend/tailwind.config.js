@@ -8,7 +8,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: 'var(--color-primary)',
+        primary: 'rgb(var(--color-primary-rgb) / <alpha-value>)',
         secondary: 'var(--color-secondary)',
         accent: 'var(--color-accent)',
         background: 'var(--color-background)',

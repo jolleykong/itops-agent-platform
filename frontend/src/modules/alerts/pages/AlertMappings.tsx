@@ -189,13 +189,11 @@ export default function AlertMappings() {
 
         {/* 预设模板 */}
         <div className={`${
-          isDark 
-            ? 'bg-gradient-to-r from-blue-500/10 to-purple-500/10 border-blue-500/20' 
-            : 'bg-gradient-to-r from-blue-50 to-purple-50 border-blue-200'
+          isDark
+            ? 'bg-gradient-to-r from-primary/10 to-purple-500/10 border-primary/20'
+            : 'bg-gradient-to-r from-primary/5 to-purple-50 border-primary/20'
         } rounded-xl border p-4`}>
-          <h3 className={`text-sm font-semibold mb-3 flex items-center gap-2 ${
-            isDark ? 'text-blue-300' : 'text-blue-800'
-          }`}>
+          <h3 className={`text-sm font-semibold mb-3 flex items-center gap-2 text-primary`}>
             <Database className="w-4 h-4" />
             快速模板
           </h3>
@@ -215,7 +213,7 @@ export default function AlertMappings() {
                 }}
                 className="px-3 py-2 rounded-lg border border-border bg-surface hover:border-primary/50 hover:shadow-sm transition-all text-sm flex items-center gap-2"
               >
-                <Bell className="w-4 h-4 text-blue-500" />
+                <Bell className="w-4 h-4 text-primary" />
                 {template.name}
               </button>
             ))}
@@ -255,22 +253,22 @@ export default function AlertMappings() {
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <span className={`p-2 rounded-lg ${
-                      isDark 
-                        ? (mapping.enabled ? 'bg-green-500/20' : 'bg-gray-500/20') 
+                      isDark
+                        ? (mapping.enabled ? 'bg-green-500/20' : 'bg-gray-500/20')
                         : (mapping.enabled ? 'bg-green-100' : 'bg-gray-100')
                     }`}>
-                      {mapping.enabled ? 
+                      {mapping.enabled ?
                         <CheckCircle className={`w-5 h-5 ${
                           isDark ? 'text-green-400' : 'text-green-600'
-                        }`} /> : 
+                        }`} /> :
                         <XCircle className={`w-5 h-5 ${
                           isDark ? 'text-gray-400' : 'text-gray-400'
                         }`} />
                       }
                     </span>
                     <span className={`text-xs font-medium px-2 py-1 rounded-full ${
-                      isDark 
-                        ? (mapping.enabled ? 'bg-green-500/20 text-green-300' : 'bg-gray-500/20 text-gray-300') 
+                      isDark
+                        ? (mapping.enabled ? 'bg-green-500/20 text-green-300' : 'bg-gray-500/20 text-gray-300')
                         : (mapping.enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600')
                     }`}>
                       {mapping.enabled ? '启用' : '禁用'}
@@ -294,7 +292,7 @@ export default function AlertMappings() {
                     </button>
                   </div>
                 </div>
-                
+
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
                     <Database className="w-4 h-4 text-text-secondary" />
@@ -321,7 +319,7 @@ export default function AlertMappings() {
                     </span>
                   </div>
                 </div>
-                
+
                 <div className="text-xs text-text-secondary mt-3 pt-2 border-t border-border">
                   创建于 {formatDate(mapping.created_at)}
                 </div>
@@ -335,9 +333,9 @@ export default function AlertMappings() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-surface rounded-xl border border-border max-w-lg w-full shadow-2xl">
             <div className={`p-4 border-b border-border flex items-center justify-between rounded-t-xl ${
-              isDark 
-                ? 'bg-gradient-to-r from-blue-500/10 to-purple-500/10' 
-                : 'bg-gradient-to-r from-blue-50 to-purple-50'
+              isDark
+                ? 'bg-gradient-to-r from-primary/10 to-purple-500/10'
+                : 'bg-gradient-to-r from-primary/5 to-purple-50'
             }`}>
               <h3 className="text-lg font-semibold text-text-primary flex items-center gap-2">
                 <Zap className="w-5 h-5 text-yellow-500" />
@@ -357,7 +355,7 @@ export default function AlertMappings() {
               {/* 告警来源 */}
               <div className="space-y-1.5">
                 <label className="block text-sm font-medium text-text-primary flex items-center gap-2">
-                  <Database className="w-4 h-4 text-blue-500" />
+                  <Database className="w-4 h-4 text-primary" />
                   告警来源
                 </label>
                 <input

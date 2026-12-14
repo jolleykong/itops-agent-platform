@@ -231,7 +231,7 @@ export default function Layout() {
           )}
         >
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center bg-gradient-to-br from-blue-600 to-purple-600 shadow-lg shadow-blue-500/30 flex-shrink-0">
+            <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center bg-primary shadow-lg shadow-primary/30 flex-shrink-0">
               <img
                 src="/logo.jpg"
                 alt="Logo"
@@ -317,7 +317,7 @@ export default function Layout() {
                         clsx(
                           'flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium transition-all duration-200 group',
                           isActive
-                            ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white shadow-lg shadow-blue-500/25'
+                            ? 'bg-primary text-white shadow-lg shadow-primary/25'
                             : theme === 'dark'
                               ? 'text-slate-400 hover:bg-slate-800/80 hover:text-white'
                               : 'text-text-secondary hover:bg-gray-100 hover:text-gray-900',
@@ -346,8 +346,8 @@ export default function Layout() {
                     theme === 'dark' ? 'bg-slate-800/50' : 'bg-gray-100',
                   )}
                 >
-                  <div className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-500/20 to-purple-500/20 flex items-center justify-center border border-blue-400/30 flex-shrink-0">
-                    <UserIcon className="w-3 h-3 text-blue-400" />
+                  <div className="w-6 h-6 rounded-full bg-gradient-to-br from-primary/20 to-purple-500/20 flex items-center justify-center border border-primary/30 flex-shrink-0">
+                    <UserIcon className="w-3 h-3 text-primary" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p

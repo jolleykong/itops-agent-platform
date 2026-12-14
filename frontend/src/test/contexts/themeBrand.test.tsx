@@ -68,6 +68,7 @@ describe('brand presets', () => {
     expect(screen.getByTestId('theme').textContent).toBe('light');
     expect(screen.getByTestId('brand').textContent).toBe('ocean');
     expect(document.documentElement.style.getPropertyValue('--color-primary')).toBe('#409eff');
+    expect(document.documentElement.style.getPropertyValue('--color-primary-rgb')).toBe('64 158 255');
   });
 
   it('switches preset, persists it and applies the dark variant', () => {
@@ -75,11 +76,13 @@ describe('brand presets', () => {
     render(<ThemeProvider><Probe /></ThemeProvider>);
     expect(screen.getByTestId('brand').textContent).toBe('violet');
     expect(document.documentElement.style.getPropertyValue('--color-primary')).toBe('#a78bfa');
+    expect(document.documentElement.style.getPropertyValue('--color-primary-rgb')).toBe('167 139 250');
 
     fireEvent.click(screen.getByText('cyan'));
     expect(screen.getByTestId('brand').textContent).toBe('cyan');
     expect(map.get('theme-brand')).toBe('cyan');
     expect(document.documentElement.style.getPropertyValue('--color-primary')).toBe('#22d3ee');
+    expect(document.documentElement.style.getPropertyValue('--color-primary-rgb')).toBe('34 211 238');
 
     // 非法值被忽略，不写坏存储
     fireEvent.click(screen.getByText('bad'));

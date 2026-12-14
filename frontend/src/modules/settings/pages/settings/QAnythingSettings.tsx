@@ -441,7 +441,7 @@ export default function QAnythingSettings() {
           {uploadStatus !== 'idle' && (
             <div className={clsx(
               'p-3 rounded-lg flex items-center gap-2',
-              uploadStatus === 'uploading' && 'bg-blue-500/10 text-blue-400',
+              uploadStatus === 'uploading' && 'bg-primary/10 text-primary',
               uploadStatus === 'success' && 'bg-green-500/10 text-green-400',
               uploadStatus === 'error' && 'bg-red-500/10 text-red-400'
             )}>

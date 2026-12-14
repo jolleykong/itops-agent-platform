@@ -19,7 +19,7 @@ export default function ExportImportTab({ dc }: Props) {
         {/* 导出区域 */}
         <div className="bg-gray-900 border border-gray-700 rounded-lg p-4 mb-6">
           <div className="flex items-center gap-3 mb-3">
-            <Download size={18} className="text-blue-400" />
+            <Download size={18} className="text-primary" />
             <span className="text-sm font-medium text-text-primary">导出数据</span>
           </div>
           {dc.exportData ? (

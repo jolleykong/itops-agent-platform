@@ -39,7 +39,7 @@ export default function AlertProviders() {
   if (data.isLoading) {
     return (
       <div className="h-screen flex items-center justify-center bg-slate-900">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
       </div>
     );
   }
@@ -72,7 +72,7 @@ export default function AlertProviders() {
           value={data.searchQuery}
           onChange={(e) => data.setSearchQuery(e.target.value)}
           placeholder="搜索告警源..."
-          className="px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:border-blue-500 w-64"
+          className="px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:border-primary w-64"
         />
         <div className="flex gap-2 items-center">
           <span className="text-sm text-slate-400">类型:</span>
@@ -81,7 +81,7 @@ export default function AlertProviders() {
             className={clsx(
               'px-3 py-1.5 rounded-full text-sm font-medium transition-all',
               !data.selectedType
-                ? 'bg-blue-600 text-white'
+                ? 'bg-primary text-white'
                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700',
             )}
           >
@@ -94,7 +94,7 @@ export default function AlertProviders() {
               className={clsx(
                 'px-3 py-1.5 rounded-full text-sm font-medium transition-all',
                 data.selectedType === type
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-primary text-white'
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700',
               )}
             >

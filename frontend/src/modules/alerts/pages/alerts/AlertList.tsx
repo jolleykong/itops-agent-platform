@@ -160,7 +160,7 @@ export default function AlertList({
             )}
             <button
               onClick={() => navigate(`/inspection-center?alertId=${alert.id}`)}
-              className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors px-2 py-1 rounded bg-blue-500/5 hover:bg-blue-500/10"
+              className="flex items-center gap-1 text-xs text-primary hover:opacity-80 transition-colors px-2 py-1 rounded bg-primary/5 hover:bg-primary/10"
             >
               <Wifi className="w-3 h-3" />
               巡检结果

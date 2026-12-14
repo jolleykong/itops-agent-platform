@@ -52,8 +52,8 @@ export function AvailableProviderGrid({
           >
             <div className="flex items-start justify-between mb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 flex items-center justify-center rounded-lg bg-gradient-to-br from-blue-600/20 to-purple-600/20 border border-blue-500/20">
-                  <Globe className="w-5 h-5 text-blue-400" />
+                <div className="w-10 h-10 flex items-center justify-center rounded-lg bg-gradient-to-br from-primary/20 to-purple-600/20 border border-primary/20">
+                  <Globe className="w-5 h-5 text-primary" />
                 </div>
                 <div>
                   <h3 className="text-lg font-semibold text-slate-100">{provider.name}</h3>
@@ -121,7 +121,7 @@ export function AvailableProviderGrid({
 
             <button
               onClick={() => onCreateConfig(provider)}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 w-full justify-center transition-all font-medium"
+              className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 w-full justify-center transition-all font-medium"
             >
               <Plus className="w-4 h-4" />
               新建配置

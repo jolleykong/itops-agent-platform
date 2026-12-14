@@ -109,7 +109,7 @@ export default function SlotsPanel({ rack, slots, onSelectSlot, onAddDevice }: P
         {rack.name} ({rack.room_name || rack.room_label || '?'}) — {totalU}U
         <div className="ml-auto flex items-center gap-3 text-xs">
           <span>
-            已占用: <strong className="text-blue-400">{usedU}U</strong> ({utilPercent}%)
+            已占用: <strong className="text-primary">{usedU}U</strong> ({utilPercent}%)
           </span>
           <div className="w-24 h-2 bg-gray-700 rounded-full overflow-hidden">
             <div

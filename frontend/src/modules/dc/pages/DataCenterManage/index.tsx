@@ -88,7 +88,7 @@ export default function DataCenterManage({ initialTab = 'overview' }: { initialT
                   return (
                     <div key={r.id}
                       className={`px-3 py-2 rounded cursor-pointer text-sm flex items-center gap-2 transition-colors
-                        ${dc.selectedRack?.id === r.id ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30' : 'hover:bg-gray-800 text-text-secondary border border-transparent'}`}
+                        ${dc.selectedRack?.id === r.id ? 'bg-primary/20 text-primary border border-primary/30' : 'hover:bg-gray-800 text-text-secondary border border-transparent'}`}
                       onClick={() => dc.selectRack(r)}>
                       <LayoutGrid size={14} />
                       <span>{r.name}</span>
@@ -221,7 +221,7 @@ export default function DataCenterManage({ initialTab = 'overview' }: { initialT
     <div className="p-4">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-bold text-text-primary flex items-center gap-2">
-          <Monitor size={20} className="text-blue-400" />
+          <Monitor size={20} className="text-primary" />
           机房看板
         </h2>
         <div className="flex gap-2">
