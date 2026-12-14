@@ -70,9 +70,17 @@ async function cipipeRequest<T>(
   path: string,
   params?: Record<string, unknown>,
 ): Promise<CipipeResult<T>> {
+  return cipipeRequestUrl<T>(`${BASE}/api/v1${path}`, params);
+}
+
+/** 少数 cipipe 页面级只读接口不在 /api/v1 下（如 /datasource）。 */
+async function cipipeRequestUrl<T>(
+  url: string,
+  params?: Record<string, unknown>,
+): Promise<CipipeResult<T>> {
   const headers = cipipeAuthHeaders();
   try {
-    const res = await axios.get<T>(`${BASE}/api/v1${path}`, {
+    const res = await axios.get<T>(url, {
       params,
       timeout: TIMEOUT,
       ...(Object.keys(headers).length > 0 ? { headers } : {}),
@@ -138,11 +146,13 @@ export interface CipipeBillingSummary {
   date_from?: string;
   date_to?: string;
   org?: string;
+  sources?: string[];
   rows?: number;
   amount?: string;
   currency?: string;
   by_currency?: Array<Record<string, unknown>>;
   by_org?: Array<Record<string, unknown>>;
+  by_source?: Array<Record<string, unknown>>;
   by_product?: Array<Record<string, unknown>>;
   by_date?: Array<Record<string, unknown>>;
   by_coverage?: Array<Record<string, unknown>>;
@@ -155,6 +165,7 @@ export interface CipipeBillingCoverage {
   rows?: number;
   by_currency?: Array<Record<string, unknown>>;
   by_coverage?: Array<Record<string, unknown>>;
+  by_source?: Array<Record<string, unknown>>;
   coverage?: Array<Record<string, unknown>>;
   items?: Array<Record<string, unknown>>;
 }
@@ -198,11 +209,13 @@ export async function billingSummary(params: {
   org?: string;
   dateFrom?: string;
   dateTo?: string;
+  source?: string;
 }): Promise<CipipeResult<CipipeBillingSummary>> {
   return cipipeRootGet<CipipeBillingSummary>('/billing/summary', {
     org: params.org,
     date_from: params.dateFrom,
     date_to: params.dateTo,
+    source: params.source,
   });
 }
 
@@ -210,21 +223,24 @@ export async function billingCoverage(params: {
   org?: string;
   dateFrom?: string;
   dateTo?: string;
+  source?: string;
 }): Promise<CipipeResult<CipipeBillingCoverage>> {
   return cipipeRootGet<CipipeBillingCoverage>('/billing/coverage', {
     org: params.org,
     date_from: params.dateFrom,
     date_to: params.dateTo,
+    source: params.source,
   });
 }
 
 export async function billingGaps(params: {
   limit?: number;
-  group?: 'product' | 'resource';
+  group?: 'product' | 'resource' | 'source';
   coverage?: string;
   org?: string;
   dateFrom?: string;
   dateTo?: string;
+  source?: string;
 } = {}): Promise<CipipeResult<{ ok: boolean; count?: number; items?: CipipeBillingGap[] }>> {
   return cipipeRootGet('/billing/gaps', {
     limit: params.limit ?? 1000,
@@ -233,6 +249,7 @@ export async function billingGaps(params: {
     org: params.org,
     date_from: params.dateFrom,
     date_to: params.dateTo,
+    source: params.source,
   });
 }
 
@@ -244,6 +261,7 @@ export async function billingFacts(params: {
   resourceId?: string;
   ciId?: string | number;
   period?: string;
+  source?: string;
   limit?: number;
   offset?: number;
 }): Promise<CipipeResult<CipipeBillingFactsPage>> {
@@ -255,7 +273,22 @@ export async function billingFacts(params: {
     resource_id: params.resourceId,
     ci_id: params.ciId,
     period: params.period,
+    source: params.source,
     limit: params.limit ?? 500,
     offset: params.offset ?? 0,
   });
+}
+
+/** 数据源清单（仅用于区分“源不存在”与“该源无账单”，不读凭据） */
+export interface CipipeDataSourceItem {
+  id: string;
+  provider?: string;
+  account?: string;
+  org?: string;
+  org_id?: string;
+  options?: { region?: string };
+}
+
+export async function listCipipeDataSources(): Promise<CipipeResult<{ ok: boolean; items?: CipipeDataSourceItem[] }>> {
+  return cipipeRequestUrl(`${BASE}/datasource`);
 }

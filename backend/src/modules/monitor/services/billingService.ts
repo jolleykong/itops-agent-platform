@@ -14,6 +14,7 @@ import {
   billingCoverage,
   billingGaps,
   billingFacts,
+  listCipipeDataSources,
 } from '../../cipipe/services/cipipeClient';
 import type { CipipeBillingGap, CipipeBillingFact } from '../../cipipe/services/cipipeClient';
 import { logger } from '../../../utils/logger';
@@ -21,6 +22,7 @@ import {
   emptyCoverage,
   emptyGaps,
   normalizeBreakdown,
+  normalizeBySource,
   normalizeCoverage,
   normalizeCurrencies,
   num,
@@ -58,15 +60,16 @@ const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<BillingResult>>();
 
 function cacheKey(query: BillingQuery): string {
-  return `${query.org || 'all'}|${query.from || '-'}|${query.to || '-'}`;
+  return `${query.org || 'all'}|${query.source || 'all'}|${query.from || '-'}|${query.to || '-'}`;
 }
 
 async function compute(query: BillingQuery): Promise<BillingResult> {
   const dateFrom = query.from;
   const dateTo = query.to;
+  const source = query.source?.trim() || undefined;
   const [summaryRes, coverageRes, gapsRes] = await Promise.all([
-    billingSummary({ org: query.org, dateFrom, dateTo }),
-    billingCoverage({ org: query.org, dateFrom, dateTo }),
+    billingSummary({ org: query.org, dateFrom, dateTo, source }),
+    billingCoverage({ org: query.org, dateFrom, dateTo, source }),
     billingGaps({
       limit: GAPS_LIMIT,
       group: 'resource',
@@ -74,6 +77,7 @@ async function compute(query: BillingQuery): Promise<BillingResult> {
       org: query.org,
       dateFrom,
       dateTo,
+      source,
     }),
   ]);
 
@@ -88,10 +92,27 @@ async function compute(query: BillingQuery): Promise<BillingResult> {
     warnings.push(`多币种：图表按主币种 ${primary.currency} 展示，分币种合计见上方列表。`);
   }
 
+  // 源筛选为空时区分“源存在但窗口内无账单”和“源不存在/无权”。
+  // 只在空结果时多查一次 /datasource，避免正常路径增加延迟。
+  let sourceStatus: BillingResult['sourceStatus'] = source ? (num(summary.rows) > 0 ? 'ok' : 'empty') : 'none';
+  if (source && num(summary.rows) === 0) {
+    const wanted = source.split(',').map((s) => s.trim()).filter(Boolean);
+    const listRes = await listCipipeDataSources();
+    if (listRes.ok && listRes.data?.ok) {
+      const items = listRes.data.items || [];
+      const missing = wanted.some((id) => !items.some((it) =>
+        it.id === id && (!query.org || !it.org_id || it.org_id === query.org)));
+      sourceStatus = missing ? 'unknown' : 'empty';
+    } else {
+      sourceStatus = 'unknown';
+      warnings.push('无法确认数据源是否存在，空结果可能来自源不存在或该时间窗无账单。');
+    }
+  }
+
   let coverage = emptyCoverage(null, primary.currency);
   if (coverageRes.ok && coverageRes.data?.ok) {
     const raw = coverageRes.data.by_coverage || coverageRes.data.coverage || coverageRes.data.items || [];
-    coverage = normalizeCoverage(raw, primary.currency);
+    coverage = normalizeCoverage(raw, primary.currency, coverageRes.data.by_source);
   } else if (coverageRes.status !== 403 && summary.by_coverage?.length) {
     coverage = normalizeCoverage(summary.by_coverage, primary.currency);
   } else {
@@ -133,10 +154,13 @@ async function compute(query: BillingQuery): Promise<BillingResult> {
     from: summary.date_from || summary.from || dateFrom || null,
     to: summary.date_to || summary.to || dateTo || null,
     org: summary.org || query.org || null,
+    source: source || null,
+    sourceStatus,
     rows: num(summary.rows),
     amount: primary.amount,
     currency: primary.currency,
     currencies,
+    bySource: normalizeBySource(summary.by_source),
     by_org: normalizeBreakdown(summary.by_org, primary.currency),
     by_product: normalizeBreakdown(summary.by_product, primary.currency),
     by_date: normalizeBreakdown(summary.by_date, primary.currency),
@@ -179,6 +203,7 @@ export async function getBillingFacts(query: {
   org?: string;
   from?: string;
   to?: string;
+  source?: string;
   productCode?: string;
   limit?: number;
 }): Promise<BillingFactsResult> {
@@ -197,6 +222,7 @@ export async function getBillingFacts(query: {
       org: query.org,
       dateFrom: query.from,
       dateTo: query.to,
+      source: query.source,
       productCode,
       limit: FACTS_PAGE_LIMIT,
       offset,
@@ -228,9 +254,11 @@ export async function getBillingFacts(query: {
     }
   }
 
+  const sourceIds = new Set((query.source || '').split(',').map((s) => s.trim()).filter(Boolean));
   const filtered = facts.filter((f) => {
     if (f.product_code && f.product_code !== productCode) return false;
     if (query.org && f.org_id && f.org_id !== query.org) return false;
+    if (sourceIds.size > 0 && f.source_id && !sourceIds.has(f.source_id)) return false;
     if (query.from && f.period && f.period < query.from) return false;
     if (query.to && f.period && f.period > query.to) return false;
     return true;

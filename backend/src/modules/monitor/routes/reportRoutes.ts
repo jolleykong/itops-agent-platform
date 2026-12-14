@@ -164,6 +164,17 @@ function resolveBillingScope(
   return { ok: false, status: 403, message: '当前账号关联多个组织，请先选择组织再查看账单' };
 }
 
+/** source= 只做格式收敛；真正的权限边界是 org，先 resolveBillingScope 再传 source。 */
+function parseSourceParam(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const ids = value
+    .split(',')
+    .map((s) => s.trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 20);
+  return ids.length > 0 ? ids.join(',') : undefined;
+}
+
 router.get('/billing', async (req: Request & { user?: { id: string } }, res: Response) => {
   try {
     const force = req.query.refresh === '1' || req.query.refresh === 'true';
@@ -171,9 +182,10 @@ router.get('/billing', async (req: Request & { user?: { id: string } }, res: Res
     if (!org || org.toUpperCase() === 'ALL') org = '';
     const from = typeof req.query.from === 'string' ? req.query.from.slice(0, 20) : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to.slice(0, 20) : undefined;
+    const source = parseSourceParam(req.query.source);
     const scope = resolveBillingScope(req, org);
     if (!scope.ok) return res.status(scope.status).json({ success: false, message: scope.message });
-    const data = await getBilling({ org: scope.org, from, to, force });
+    const data = await getBilling({ org: scope.org, from, to, source, force });
     res.json({ success: true, data });
   } catch (error: unknown) {
     logger.error('Failed to build billing summary:', error);
@@ -187,12 +199,13 @@ router.get('/billing/facts', async (req: Request & { user?: { id: string } }, re
     if (!org || org.toUpperCase() === 'ALL') org = '';
     const from = typeof req.query.from === 'string' ? req.query.from.slice(0, 20) : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to.slice(0, 20) : undefined;
+    const source = parseSourceParam(req.query.source);
     const productCode = typeof req.query.product_code === 'string' ? req.query.product_code.slice(0, 120) : '';
     const limitRaw = Number(req.query.limit);
     const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(50, limitRaw)) : 20;
     const scope = resolveBillingScope(req, org);
     if (!scope.ok) return res.status(scope.status).json({ success: false, message: scope.message });
-    const data = await getBillingFacts({ org: scope.org, from, to, productCode, limit });
+    const data = await getBillingFacts({ org: scope.org, from, to, source, productCode, limit });
     res.json({ success: true, data });
   } catch (error: unknown) {
     logger.error('Failed to build billing facts:', error);

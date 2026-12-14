@@ -1,6 +1,8 @@
 /** 账单字段归一（cipipe 0.9 契约，2026-12-11） */
 
 import type {
+  BillingBySource,
+  BillingCoverageBySource,
   BillingCoverageSection,
   BillingCurrencyTotal,
   BillingGapsSection,
@@ -64,9 +66,44 @@ export function normalizeBreakdown(
     .map((item) => ({ ...item, amount: String(amountOf(item, currency)) }));
 }
 
+/** 按源汇总：保留多币种，不做跨币种合计。 */
+export function normalizeBySource(
+  list: Array<Record<string, unknown>> | undefined,
+): BillingBySource[] {
+  return (list || [])
+    .map((item) => ({
+      source_id: text(item.source_id),
+      provider: text(item.provider),
+      account: text(item.account),
+      region: text(item.region),
+      currency: text(item.currency, 'CNY').toUpperCase(),
+      amount: String(item.amount ?? '0'),
+      rows: num(item.rows),
+    }))
+    .filter((item) => item.source_id)
+    .sort((a, b) => a.currency.localeCompare(b.currency) || num(b.amount) - num(a.amount));
+}
+
+function normalizeCoverageBySource(
+  list: Array<Record<string, unknown>> | undefined,
+  currency: string,
+): BillingCoverageBySource[] {
+  return (list || [])
+    .map((item) => ({
+      source_id: text(item.source_id),
+      coverage: text(item.coverage, 'unknown'),
+      currency: text(item.currency, 'CNY').toUpperCase(),
+      amount: String(item.amount ?? '0'),
+      rows: num(item.rows),
+      percent: num(item.ratio_percent),
+    }))
+    .filter((item) => item.source_id && item.currency === currency.toUpperCase());
+}
+
 export function normalizeCoverage(
   raw: Array<Record<string, unknown>>,
   currency: string,
+  bySourceRaw?: Array<Record<string, unknown>>,
 ): BillingCoverageSection {
   const buckets = raw
     .map((item) => {
@@ -83,11 +120,12 @@ export function normalizeCoverage(
     buckets: buckets
       .map((b) => ({ ...b, amount: b.amount.toFixed(2), percent: total > 0 ? Math.round((b.amount / total) * 1000) / 10 : 0 }))
       .sort((a, b) => num(b.amount) - num(a.amount)),
+    bySource: normalizeCoverageBySource(bySourceRaw, currency),
   };
 }
 
 export function emptyCoverage(reason: string | null, currency: string): BillingCoverageSection {
-  return { available: false, reason, totalAmount: '0', currency, buckets: [] };
+  return { available: false, reason, totalAmount: '0', currency, buckets: [], bySource: [] };
 }
 
 export function emptyGaps(reason: string | null): BillingGapsSection {
@@ -104,10 +142,13 @@ export function unavailable(reason: string, query: BillingQuery): BillingResult 
     from: query.from || null,
     to: query.to || null,
     org: query.org || null,
+    source: query.source || null,
+    sourceStatus: query.source ? 'unknown' : 'none',
     rows: 0,
     amount: '0',
     currency: 'CNY',
     currencies: [],
+    bySource: [],
     by_org: [],
     by_product: [],
     by_date: [],

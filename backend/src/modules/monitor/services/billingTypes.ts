@@ -23,6 +23,26 @@ export interface BillingCurrencyTotal {
   rows: number;
 }
 
+/** 按数据源汇总（cipipe 0.11.5 by_source） */
+export interface BillingBySource {
+  source_id: string;
+  provider: string;
+  account: string;
+  region: string;
+  currency: string;
+  amount: string;
+  rows: number;
+}
+
+export interface BillingCoverageBySource {
+  source_id: string;
+  coverage: string;
+  currency: string;
+  amount: string;
+  rows: number;
+  percent: number;
+}
+
 export interface BillingCoverageBucket {
   key: string;
   amount: string;
@@ -36,6 +56,7 @@ export interface BillingCoverageSection {
   totalAmount: string;
   currency: string;
   buckets: BillingCoverageBucket[];
+  bySource: BillingCoverageBySource[];
 }
 
 export interface BillingResult {
@@ -47,10 +68,15 @@ export interface BillingResult {
   from: string | null;
   to: string | null;
   org: string | null;
+  /** 实际生效的数据源筛选（逗号分隔，空=组织内全部源） */
+  source: string | null;
+  /** none=未筛选；ok=有数据；empty=源存在但窗口内无账单；unknown=源不存在/无权 */
+  sourceStatus: 'none' | 'ok' | 'empty' | 'unknown';
   rows: number;
   amount: string;
   currency: string;
   currencies: BillingCurrencyTotal[];
+  bySource: BillingBySource[];
   by_org: Array<Record<string, unknown>>;
   by_product: Array<Record<string, unknown>>;
   by_date: Array<Record<string, unknown>>;
@@ -63,6 +89,8 @@ export interface BillingQuery {
   org?: string;
   from?: string;
   to?: string;
+  /** cipipe source=：单源或逗号分隔；只在 org 收窄后追加 */
+  source?: string;
   force?: boolean;
 }
 

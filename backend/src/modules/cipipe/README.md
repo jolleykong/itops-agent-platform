@@ -19,6 +19,10 @@ cipipe 0.9 的账单接口要求身份。aiops 按以下优先级读取部署环
 账单只走 `/api/v1/billing/{summary,facts,coverage,gaps}` 单路径；旧 `/api/v1/cmdb/billing/*`
 已 deprecated，aiops 不再调用。
 
+cipipe 0.11.5 起四个账单接口都支持 `source=`（单源或逗号分隔）；summary/coverage 返回
+`by_source`，gaps 支持 `group=source`。aiops 只做 org 收窄后的源过滤与归一，不本地落库、
+不分摊。空结果时额外读 cipipe 根路径 `/datasource` 判断源是否存在（只读，不读凭据）。
+
 ## 账单 ALL 权限
 
 - aiops 侧：非平台管理员只能看自己 org，单 org 自动收窄，多 org 未选返回 403，绝不向 cipipe 请求 ALL；

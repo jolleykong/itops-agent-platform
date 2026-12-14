@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Empty, Progress, Spin, Statistic, Tag } from 'antd';
+import { Alert, Empty, Progress, Segmented, Spin, Statistic, Tag } from 'antd';
 import { ChevronDown, ChevronRight, Wallet } from 'lucide-react';
 import api from '../../../../lib/api';
 import { useDataScope } from '../../../../shared/contexts/DataScopeContext';
@@ -19,6 +19,25 @@ interface BillingCurrencyTotal {
   rows: number;
 }
 
+interface BillingBySource {
+  source_id: string;
+  provider: string;
+  account: string;
+  region: string;
+  currency: string;
+  amount: string;
+  rows: number;
+}
+
+interface BillingCoverageBySource {
+  source_id: string;
+  coverage: string;
+  currency: string;
+  amount: string;
+  rows: number;
+  percent: number;
+}
+
 interface BillingCoverageBucket {
   key: string;
   amount: string;
@@ -35,10 +54,13 @@ interface BillingData {
   from: string | null;
   to: string | null;
   org: string | null;
+  source: string | null;
+  sourceStatus: 'none' | 'ok' | 'empty' | 'unknown';
   rows: number;
   amount: string;
   currency: string;
   currencies: BillingCurrencyTotal[];
+  bySource: BillingBySource[];
   by_org: Array<Record<string, unknown>>;
   by_product: Array<Record<string, unknown>>;
   by_date: Array<Record<string, unknown>>;
@@ -48,6 +70,7 @@ interface BillingData {
     totalAmount: string;
     currency: string;
     buckets: BillingCoverageBucket[];
+    bySource?: BillingCoverageBySource[];
   };
   gaps: {
     available: boolean;
@@ -103,18 +126,25 @@ function text(value: unknown, fallback = ''): string {
 export default function BillingCard() {
   const { orgId } = useDataScope();
   const [selectedProduct, setSelectedProduct] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'source' | 'org'>('org');
+  const [sourceFilter, setSourceFilter] = useState<string | null>(null);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['billing', orgId || 'all'],
+    queryKey: ['billing', orgId || 'all', sourceFilter || 'all'],
     queryFn: () =>
       api
-        .get('/reports/billing', { params: orgId ? { org: orgId } : undefined })
+        .get('/reports/billing', {
+          params: {
+            ...(orgId ? { org: orgId } : {}),
+            ...(sourceFilter ? { source: sourceFilter } : {}),
+          },
+        })
         .then((r) => r.data as BillingData),
     staleTime: 60_000,
   });
 
   const { data: facts, isFetching: factsLoading } = useQuery({
-    queryKey: ['billing-facts', orgId || 'all', selectedProduct],
+    queryKey: ['billing-facts', orgId || 'all', sourceFilter || 'all', selectedProduct],
     queryFn: () =>
       api
         .get('/reports/billing/facts', {
@@ -122,12 +152,39 @@ export default function BillingCard() {
             product_code: selectedProduct,
             limit: 20,
             ...(orgId ? { org: orgId } : {}),
+            ...(sourceFilter ? { source: sourceFilter } : {}),
           },
         })
         .then((r) => r.data as BillingFactsData),
     enabled: !!selectedProduct,
     staleTime: 60_000,
   });
+
+  const toolbar = (
+    <div className="flex items-center justify-between gap-2 flex-wrap">
+      <Segmented
+        size="small"
+        value={viewMode}
+        onChange={(v) => setViewMode(v as 'source' | 'org')}
+        options={[
+          { label: '按数据源', value: 'source' },
+          { label: '组织聚合', value: 'org' },
+        ]}
+      />
+      {sourceFilter && (
+        <button
+          type="button"
+          onClick={() => {
+            setSourceFilter(null);
+            setSelectedProduct(null);
+          }}
+          className="text-[11px] px-2 py-1 rounded border border-border/60 text-text-secondary hover:text-text-primary"
+        >
+          清除筛选：{sourceFilter}
+        </button>
+      )}
+    </div>
+  );
 
   if (isLoading) {
     return <div className="py-8 text-center"><Spin size="small" /></div>;
@@ -147,14 +204,21 @@ export default function BillingCard() {
     return <Alert type="warning" showIcon message="账单不可用" description={data.reason || 'cipipe 账单接口未返回数据'} />;
   }
   if (data.rows === 0) {
+    const emptyText = sourceFilter
+      ? data.sourceStatus === 'unknown'
+        ? `数据源 ${sourceFilter} 不存在或无权访问，请检查源 ID`
+        : `数据源 ${sourceFilter} 在所选时间窗没有账单`
+      : data.scope.mode === 'org'
+        ? '该租户未接入账单'
+        : '尚未采集到云账单';
     return (
-      <div>
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={data.scope.mode === 'org' ? '该租户未接入账单' : '尚未采集到云账单'}
-        />
+      <div className="space-y-3">
+        {toolbar}
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />
         <p className="text-xs text-text-secondary mt-2">
-          账单由 cipipe 采集；未接入时不显示 0 或空图。
+          {sourceFilter
+            ? '可清除筛选查看组织全部数据源；源 ID 来自 cipipe 数据源配置。'
+            : '账单由 cipipe 采集；未接入时不显示 0 或空图。'}
         </p>
       </div>
     );
@@ -175,8 +239,14 @@ export default function BillingCard() {
     .slice(-14);
   const maxDate = Math.max(...dates.map((d) => d.amount), 1);
 
+  const sourceCurrencyTotals = new Map<string, number>();
+  for (const s of data.bySource) {
+    sourceCurrencyTotals.set(s.currency, (sourceCurrencyTotals.get(s.currency) || 0) + Number(s.amount || 0));
+  }
+
   return (
     <div className="space-y-3">
+      {toolbar}
       <div className="flex items-start justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <Wallet className="w-4 h-4 text-blue-500" />
@@ -193,6 +263,7 @@ export default function BillingCard() {
             <Tag color={data.scope.mode === 'org' ? 'blue' : 'purple'}>
               {data.scope.mode === 'org' ? '本组织' : 'ALL（管理视角）'}
             </Tag>
+            {sourceFilter && <Tag color="cyan">源：{sourceFilter}</Tag>}
             {data.cached && <span className="text-text-tertiary">缓存</span>}
           </div>
           <div>{data.rows} 行 · {currency}</div>
@@ -208,6 +279,57 @@ export default function BillingCard() {
         </div>
       )}
 
+      {viewMode === 'source' ? (
+        <div>
+          <div className="text-xs font-medium text-text-primary mb-1">
+            按数据源<span className="text-[10px] text-text-tertiary ml-1">同币种内占比</span>
+          </div>
+          {data.bySource.length === 0 ? (
+            <p className="text-[11px] text-text-tertiary">当前筛选下没有数据源汇总</p>
+          ) : (
+            <div className="space-y-1.5">
+              {data.bySource.map((s) => {
+                const total = sourceCurrencyTotals.get(s.currency) || 0;
+                const pct = total > 0 ? (Number(s.amount || 0) / total) * 100 : 0;
+                const active = sourceFilter === s.source_id;
+                return (
+                  <button
+                    key={`${s.source_id}:${s.currency}`}
+                    type="button"
+                    onClick={() => {
+                      setSourceFilter(s.source_id);
+                      setSelectedProduct(null);
+                    }}
+                    className={`w-full text-left rounded border px-2 py-1.5 transition-colors ${
+                      active
+                        ? 'border-blue-500/60 bg-blue-500/10'
+                        : 'border-border/60 hover:border-blue-500/40'
+                    }`}
+                    title={`${s.provider || s.source_id} / ${s.account || '—'} / ${s.region || '—'}`}
+                  >
+                    <div className="flex justify-between gap-2 text-[11px]">
+                      <span className="truncate">
+                        <span className="font-mono">{s.source_id}</span>
+                        <span className="text-text-tertiary"> · {s.account || '—'} · {s.region || '—'}</span>
+                      </span>
+                      <span className="text-text-primary whitespace-nowrap">{money(s.amount, s.currency)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 text-[10px] text-text-tertiary mt-0.5">
+                      <span>{s.rows} 行 · {s.currency}</span>
+                      <span>{pct.toFixed(1)}%</span>
+                    </div>
+                    <Progress percent={Math.min(100, pct)} showInfo={false} size="small" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[10px] text-text-tertiary mt-1">
+            点击任一源只看该源；占比按同币种内计算，不跨币种相加。
+          </p>
+        </div>
+      ) : (
+        <>
       <div>
         <div className="text-xs font-medium text-text-primary mb-1">资产关联度</div>
         {!data.coverage.available ? (
@@ -342,6 +464,8 @@ export default function BillingCard() {
           </>
         )}
       </div>
+        </>
+      )}
 
       {data.warnings.length > 0 && (
         <div className="text-[11px] text-yellow-500 space-y-0.5">
