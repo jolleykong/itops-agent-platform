@@ -1,25 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('axios', () => ({ default: { get: vi.fn() } }));
-vi.mock('./itopClient', () => ({
-  getCipipeApiUrl: () => 'http://cipipe.local/webservices/rest.php',
-  itopClient: { isConfigured: () => true },
-}));
 vi.mock('../../../repositories', () => ({
-  settingsRepository: { getValue: () => null },
+  settingsRepository: {
+    getValue: (key: string) => (key === 'CIPIPE_API_BASE' ? 'http://cipipe.local' : null),
+  },
 }));
 vi.mock('../../auth/services/credentialService', () => ({
   credentialService: { getCredential: () => null },
 }));
 
 import axios from 'axios';
-import { cipipeNativeProvider } from './cmdbQueryProvider';
+import { cipipeNativeProvider, registerCipipeCmdbProvider } from './cmdbQueryProvider';
+import { getCmdbProvider, resetCmdbProvider } from '../../../core/cmdb';
 
 const get = vi.mocked(axios.get);
 
 describe('cipipe native CMDB objects contract', () => {
   beforeEach(() => {
     get.mockReset();
+    resetCmdbProvider();
   });
 
   it('treats objects as a dict and paginates by total/count', async () => {
@@ -67,5 +67,10 @@ describe('cipipe native CMDB objects contract', () => {
     const res = await cipipeNativeProvider.getObjects('Server');
     expect(res.success).toBe(false);
     expect(res.error).toContain('无权访问');
+  });
+
+  it('registers the native provider unconditionally', () => {
+    registerCipipeCmdbProvider();
+    expect(getCmdbProvider()?.name).toBe('cipipe-native');
   });
 });

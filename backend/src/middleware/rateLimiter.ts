@@ -45,7 +45,6 @@ const rateLimitConfig: RateLimitConfig = {
   '/api/v1/webhooks': { windowMs: 1000, max: 10 },
   // 高频只读：机房看板（机柜/U位/链路）、CMDB 看板、监控与拓扑
   '/api/v1/dc': { windowMs: READ_WINDOW_MS, max: READ_MAX },
-  '/api/v1/cmdb-sync': { windowMs: READ_WINDOW_MS, max: READ_MAX },
   '/api/v1/monitor': { windowMs: READ_WINDOW_MS, max: READ_MAX },
   '/api/v1/topology': { windowMs: READ_WINDOW_MS, max: READ_MAX },
 };

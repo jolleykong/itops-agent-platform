@@ -48,8 +48,7 @@ import { snmpPollingService } from './modules/network/services/snmpPollingServic
 import { snmpTrapService } from './modules/network/services/snmpTrapService';
 import { alertAutoAnalyzer } from './modules/alerts/services/alertAutoAnalyzer';
 import { alertCorrelationService } from './modules/alerts/services/alertCorrelationService';
-import { itopSyncService } from './modules/cmdb-sync/services/itopSyncService';
-import { registerConfiguredCmdbProvider } from './modules/cmdb-sync/services/cmdbQueryProvider';
+import { registerCipipeCmdbProvider } from './modules/cipipe/services/cmdbQueryProvider';
 import { alertAutoResponseService } from './modules/alerts/services/alertAutoResponse/alertAutoResponseService';
 import { alertProcessor } from './modules/alerts/services/AlertProcessor';
 import { knowledgeEngine } from './modules/ai/services/KnowledgeEngine';
@@ -292,28 +291,6 @@ export function registerAllServices(): void {
     },
   );
 
-  // === CMDB 同步服务 ===
-  container.register(
-    'itopSyncService',
-    () => {
-      // 只有在配置启用时才自动启动（CIPIPE_* 优先，ITOP_* 仅迁移期回退）
-      const enabled = (settingsRepository.getValue('CIPIPE_SYNC_ENABLED')
-        ?? settingsRepository.getValue('ITOP_SYNC_ENABLED')) === 'true';
-      if (enabled) {
-        itopSyncService.startSync();
-        // 机柜缓存刷新（60s / 1 次 OQL）：看板只读缓存，不直连 iTop
-        itopSyncService.startRackCacheRefresh(60);
-      } else {
-        logger.info('[itopSyncService] CMDB 同步未启用（CIPIPE_SYNC_ENABLED != true）');
-      }
-      return itopSyncService;
-    },
-    [],
-    {
-      shutdown: () => itopSyncService.stopSync(),
-    },
-  );
-
   container.register(
     'snmpTrapService',
     () => {
@@ -502,7 +479,7 @@ export function registerAllServices(): void {
  */
 export async function initAllServices(): Promise<void> {
   // S1：先注册 CMDB 只读查询实现，再启动任何会读 CMDB 的服务。
-  registerConfiguredCmdbProvider();
+  registerCipipeCmdbProvider();
   registerAllServices();
   await container.initAll();
 }

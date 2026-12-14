@@ -32,7 +32,7 @@
 - MariaDB 兼容层：不改 1000+ 处 `db.prepare`，加 better-sqlite3 同形门面；mysql2 在 worker_threads，主线程 `receiveMessageOnPort`+`Atomics.wait`。方言坑：`sql` 保留字反引号/databases 表名/pragma_table_info/剥列级 REFERENCES/派生表补别名/相关子查询改聚合(无 LATERAL)/datetime→DATE_ADD/start of day→CURDATE/run().changes 需 `flags:['FOUND_ROWS']`。
 - **Atomics.wait 冻结 event loop**：两个不同远端同时 socket hang up=本端 event loop 阻塞，别查远端。循环里同步 DB 写入超几十次必须分批(200)+批间 `await setImmediate`；HTTP 只重试连接类错误+5xx(3 次退避)。
 - `syncDriver.ts` 的 `Atomics.store` 在 wait 之后有 lost-wakeup（每次查询可能白等 25ms，未修）。
-- 限流 `app.use(mod.path, rateLimiter, router)`，匹配 `req.baseUrl+req.path`；/dc、/cmdb-sync、/monitor、/topology 只读 6000/60s。
+- 限流 `app.use(mod.path, rateLimiter, router)`，匹配 `req.baseUrl+req.path`；/dc、/monitor、/topology 只读 6000/60s。
 
 ## 4. 命名与身份（当前事实，别用旧名）
 - **硬件/BMC 名**：一律 `SVR-MGMT-<带外IP>-<说明>`（大写 SVR）。旧 `svr-iLo-*` / 小写 `svr-MGMT-*` 是 11-24 一次性导入的脏数据，** aiops.servers 里仍可能有残留，但不是事实**。`-iLO` 命名只剩字符串巧合（如 `-Heilongjiang`）。

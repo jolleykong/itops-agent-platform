@@ -1,12 +1,12 @@
 /**
  * CMDB 查询契约（core）
  *
- * 目的：把 dc 模块的只读查询从具体的 iTop/cipipe 传输实现里解耦。
+ * 目的：把 dc 模块的只读查询从具体的 cipipe 传输实现里解耦。
  * - core 只定义形状与注册表，不依赖任何 modules/；
  * - 具体实现由组装层（serviceRegistry）注册，当前是 cipipe 兼容层；
  * - 迁移到 cipipe 原生 API 时只换实现，dc 服务不动。
  *
- * 形状刻意与现有 iTop core/get 返回保持一致，保证 S1 切换零行为变化。
+ * 形状沿用历史 CMDB 消费端的 core/get 返回，保证迁移期零行为变化。
  */
 
 export interface CmdbObject<T = Record<string, unknown>> {

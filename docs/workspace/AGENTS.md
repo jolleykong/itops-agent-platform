@@ -39,7 +39,7 @@
 
 - `itop` / `iTop` → `projects/iTop`（iTop CMDB 定制）
 - `aitop` / `aiop` / `aiops` / `aitops` 及相近叫法 → `projects/itops-fork`（aiops 平台）。注意与 `iTop` 仅一字之差，不要混为一谈。
-- `sync` / `资产治理单元` → 通常指 `projects/cipipe`。但 `sync` 也可能指已被 cipipe 接管的旧 `itop-sync` / `cmdb-sync/sync.py`，或 itops-fork 里的 cmdb-sync 模块；**不确定时必须先问用户确认，不得猜。**
+- `sync` / `资产治理单元` → 通常指 `projects/cipipe`。但 `sync` 也可能指已被 cipipe 接管的旧 `itop-sync` / `cmdb-sync/sync.py`；itops-fork 内的 `cmdb-sync` 模块已于 3.3.16 删除。**不确定时必须先问用户确认，不得猜。**
 - 用户临时用了陌生或不确定叫法 → 先用一句话回问确认对象，再动手。
 
 ## 操作纪律（摘要，完整版见 MEMORY.md）

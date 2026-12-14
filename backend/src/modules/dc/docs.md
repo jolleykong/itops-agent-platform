@@ -31,7 +31,7 @@
 
 ## 5. 已知的坑与不要照抄的地方
 
-- 还残留 iTop 兼容层与 iTop 历史数据，不要新增对 iTop REST 的直接依赖。
+- iTop 仅作为历史数据来源（`itop-import`）；代码不再对接 iTop REST，也不要新增这类依赖。
 - 关系图 `所在机房` 边方向是 Rack→Location；反向映射会让机房层为空（已修）。
 - 图节点很多，前端必须做聚合/截断，不要一次渲染上千格。
 - `monitored` 只表示有没有 Zabbix hostid，不表示监控在线；在线状态看 `zbx_available`。

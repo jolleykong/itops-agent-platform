@@ -24,7 +24,6 @@ import containerRoutes from './containers/routes';
 import databaseRoutes from './database/routes';
 import dcRoutes from './dc/routes';
 import importExportRoutes from './import-export/routes';
-import cmdbSyncRoutes from './cmdb-sync/routes';
 import cipipeRoutes from './cipipe/routes';
 import infraRoutes from './infra/routes';
 import kubernetesRoutes from './kubernetes/routes';
@@ -68,7 +67,6 @@ const modules: ModuleConfig[] = [
   { path: '/api/v1', router: databaseRoutes },
   { path: '/api/v1', router: dcRoutes },
   { path: '/api/v1', router: importExportRoutes },
-  { path: '/api/v1', router: cmdbSyncRoutes },
   { path: '/api/v1/cipipe', router: cipipeRoutes },
   { path: '/api/v1', router: infraRoutes },
   { path: '/api/v1', router: kubernetesRoutes },

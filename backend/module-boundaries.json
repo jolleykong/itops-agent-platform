@@ -543,30 +543,12 @@
       "status": "legacy"
     },
     {
-      "from": "cmdb-sync",
+      "from": "cipipe",
       "to": "auth",
-      "file": "src/modules/cmdb-sync/services/cmdbQueryProvider.ts",
+      "file": "src/modules/cipipe/services/cmdbQueryProvider.ts",
       "target": "src/modules/auth/services/credentialService.ts",
-      "reason": "存量跨模块 service 依赖（待评估）",
-      "owner": "cmdb-sync",
-      "status": "legacy"
-    },
-    {
-      "from": "cmdb-sync",
-      "to": "auth",
-      "file": "src/modules/cmdb-sync/services/itopClient.ts",
-      "target": "src/modules/auth/services/credentialService.ts",
-      "reason": "存量跨模块 service 依赖（待评估）",
-      "owner": "cmdb-sync",
-      "status": "legacy"
-    },
-    {
-      "from": "cmdb-sync",
-      "to": "auth",
-      "file": "src/modules/cmdb-sync/services/itopConfigService.ts",
-      "target": "src/modules/auth/services/credentialService.ts",
-      "reason": "存量跨模块 service 依赖（待评估）",
-      "owner": "cmdb-sync",
+      "reason": "CMDB 原生查询需要读取 cipipe 凭据（X-Cipipe-Pass）",
+      "owner": "cipipe",
       "status": "legacy"
     },
     {

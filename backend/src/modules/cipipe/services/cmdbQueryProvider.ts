@@ -1,13 +1,11 @@
 /**
- * CMDB 查询实现注册（S1/S2）
+ * CMDB 查询实现注册（S1/S2，2026-12-15 收敛为 cipipe 原生）
  *
- * 两个实现：
- * - cipipe-compat：cipipe 的 iTop 兼容端点（/webservices/rest.php），当前默认；
- * - cipipe-native：cipipe 原生批量查询（/api/v1/cmdb/objects），字段派生同源，
- *   但走稳定契约，便于逐步下线兼容层。
+ * 唯一实现：cipipe-native → GET /api/v1/cmdb/objects（objects 是 dict，按 total/count 分页）。
+ * iTop 兼容层与 compat 分支已删除；`CMDB_PROVIDER` 环境变量仅保留为迁移期兼容，
+ * 不再参与选择。
  *
- * 选择：settings.CMDB_PROVIDER 或环境变量 CMDB_PROVIDER = compat | native。
- * 灰度期默认 compat；验证一致后再切 native。
+ * dc 服务只依赖 core/cmdb 的 CmdbQueryProvider 契约，不直接 import 本文件。
  */
 
 import axios from 'axios';
@@ -15,38 +13,36 @@ import { logger } from '../../../utils/logger';
 import { settingsRepository } from '../../../repositories';
 import { registerCmdbProvider, type CmdbQueryProvider } from '../../../core/cmdb';
 import { credentialService } from '../../auth/services/credentialService';
-import { getCipipeApiUrl, itopClient } from './itopClient';
 
-export const cipipeCompatProvider: CmdbQueryProvider = {
-  name: 'cipipe-compat',
-  isConfigured: () => itopClient.isConfigured(),
-  getObjects: (className, oql, outputFields) => itopClient.getObjects(className, oql, outputFields),
-  getRelated: (className, key, relation, outputFields) =>
-    itopClient.getRelated(className, key, relation, outputFields),
-};
-
-function nativeBase(): string {
-  return getCipipeApiUrl().replace(/\/webservices\/rest\.php$/, '').replace(/\/$/, '');
+/** cipipe 根地址：settings.CIPIPE_API_BASE > 环境变量 > 容器网络默认值。 */
+function cipipeBase(): string {
+  const configured = settingsRepository.getValue('CIPIPE_API_BASE')
+    ?? process.env.CIPIPE_API_BASE
+    ?? '';
+  const base = configured.trim() || 'http://cipipe-api:8080';
+  return base.replace(/\/webservices\/rest\.php$/, '').replace(/\/$/, '');
 }
 
 function nativeTimeout(): number {
-  const raw = settingsRepository.getValue('CIPIPE_TIMEOUT_MS')
-    ?? settingsRepository.getValue('ITOP_TIMEOUT_MS');
+  const raw = settingsRepository.getValue('CIPIPE_TIMEOUT_MS');
   const n = raw ? parseInt(raw, 10) : 60_000;
   return Number.isFinite(n) && n > 0 ? n : 60_000;
 }
 
 function nativeHeaders(): Record<string, string> {
-  const token = credentialService.getCredential('cipipe')
-    || credentialService.getCredential('itop');
+  const token = credentialService.getCredential('cipipe');
   return token ? { 'X-Cipipe-Pass': token } : {};
 }
 
 export const cipipeNativeProvider: CmdbQueryProvider = {
   name: 'cipipe-native',
-  isConfigured: () => Boolean(nativeBase()),
-  async getObjects<T = Record<string, unknown>>(className, oql, outputFields) {
-    const base = nativeBase();
+  isConfigured: () => Boolean(cipipeBase()),
+  async getObjects<T = Record<string, unknown>>(
+    className: string,
+    oql?: string,
+    outputFields?: string,
+  ) {
+    const base = cipipeBase();
     const pageSize = 5000;
     const objects: Record<string, { key: string | number; class: string; fields: T }> = {};
     let offset = 0;
@@ -64,9 +60,10 @@ export const cipipeNativeProvider: CmdbQueryProvider = {
           headers: nativeHeaders(),
           validateStatus: () => true,
         });
-        if (!data || data.ok !== true) {
+        if (data?.ok !== true) {
           return { success: false, error: String(data?.error ?? '原生 CMDB 查询失败') };
         }
+        // cipipe 契约：objects 是 { key: {key,class,fields} } 的 dict，不是数组。
         const page = (data.objects ?? {}) as Record<string, { key: string | number; class: string; fields: T }>;
         for (const [k, v] of Object.entries(page)) objects[k] = v;
         const total = Number(data.total ?? 0);
@@ -78,11 +75,16 @@ export const cipipeNativeProvider: CmdbQueryProvider = {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  async getRelated<T = Record<string, unknown>>(className, key, relation, outputFields) {
+  async getRelated<T = Record<string, unknown>>(
+    _className: string,
+    key: string | number,
+    relation: string,
+    outputFields?: string,
+  ) {
     // 关系查询用原生详情接口：先取关系列表，再按类取回对象字段。
     // 当前 dc 服务未使用该路径；实现保持可用，避免未来切换时留空洞。
     try {
-      const base = nativeBase();
+      const base = cipipeBase();
       const detail = await axios.get(`${base}/api/v1/cmdb/cis/${key}`, {
         timeout: nativeTimeout(), headers: nativeHeaders(), validateStatus: () => true,
       });
@@ -104,12 +106,12 @@ export const cipipeNativeProvider: CmdbQueryProvider = {
   },
 };
 
-/** 幂等注册；按 settings/env 选择实现。 */
-export function registerConfiguredCmdbProvider(): void {
-  const mode = (settingsRepository.getValue('CMDB_PROVIDER')
-    ?? process.env.CMDB_PROVIDER
-    ?? 'compat').trim().toLowerCase();
-  const provider = mode === 'native' ? cipipeNativeProvider : cipipeCompatProvider;
-  registerCmdbProvider(provider);
-  logger.info(`[cmdb] provider=${provider.name} (CMDB_PROVIDER=${mode})`);
+/** 幂等注册；不再读 CMDB_PROVIDER 选择实现。 */
+export function registerCipipeCmdbProvider(): void {
+  const legacy = (settingsRepository.getValue('CMDB_PROVIDER') ?? process.env.CMDB_PROVIDER ?? '').trim();
+  if (legacy && legacy.toLowerCase() !== 'native') {
+    logger.warn(`[cmdb] CMDB_PROVIDER=${legacy} 已忽略：iTop 兼容层已删除，统一使用 cipipe-native`);
+  }
+  registerCmdbProvider(cipipeNativeProvider);
+  logger.info('[cmdb] provider=cipipe-native');
 }

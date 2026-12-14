@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bell, Database, Shield, Brain, BookOpen, Network, LayoutGrid, Share2 } from 'lucide-react';
+import { Bell, Database, Shield, Brain, BookOpen, LayoutGrid, Share2 } from 'lucide-react';
 import clsx from 'clsx';
 import ModelSettings from './settings/ModelSettings';
 import NotificationSettings from '../../notification/pages/NotificationSettings';
@@ -16,7 +16,6 @@ import BackupSettings from '../../backup/pages/BackupSettings';
 import SecuritySettings from './settings/SecuritySettings';
 import GeneralSettings from './settings/GeneralSettings';
 import QAnythingSettings from './settings/QAnythingSettings';
-import CipipeSyncSettings from './settings/CipipeSyncSettings';
 import DataSourceOverview from './settings/DataSourceOverview';
 import MenuSettings from './settings/MenuSettings';
 
@@ -43,7 +42,6 @@ export default function Settings() {
     { id: 'qanything', name: t('dashboard.knowledge'), icon: BookOpen },
     { id: 'notifications', name: t('settings.monitoring'), icon: Bell },
     { id: 'database', name: t('settings.backup'), icon: Database },
-    { id: 'cipipe', name: 'cipipe CMDB', icon: Network },
     { id: 'data-sources', name: '数据源总览', icon: Share2 },
     { id: 'menu', name: '菜单布局', icon: LayoutGrid },
     { id: 'security', name: t('settings.security'), icon: Shield },
@@ -89,7 +87,6 @@ export default function Settings() {
               {activeTab === 'qanything' && <QAnythingSettings />}
               {activeTab === 'notifications' && <NotificationSettings />}
               {activeTab === 'database' && <BackupSettings />}
-              {activeTab === 'cipipe' && <CipipeSyncSettings />}
               {activeTab === 'data-sources' && <DataSourceOverview />}
               {activeTab === 'menu' && <MenuSettings />}
               {activeTab === 'security' && (

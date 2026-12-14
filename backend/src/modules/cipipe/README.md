@@ -2,6 +2,12 @@
 
 本模块代理 aiops 对 cipipe `/api/v1/cmdb/*` 与账单 `/api/v1/billing/*` 的只读请求。前端不直连 cipipe。
 
+## CMDB 查询 provider（2026-12-15）
+
+iTop 兼容层删除后，dc 等模块通过 `core/cmdb` 契约读取 CMDB，唯一实现是本模块的
+`services/cmdbQueryProvider.ts`（`cipipe-native`，走 `/api/v1/cmdb/objects`）。
+`CMDB_PROVIDER` 环境变量仅保留迁移期兼容，不再参与选择。
+
 ## 账单鉴权（2026-12-11）
 
 cipipe 0.9 的账单接口要求身份。aiops 按以下优先级读取部署环境变量：
