@@ -1,19 +1,41 @@
 import type { ReactNode } from 'react';
 import { createContext, useContext, useState, useEffect } from 'react';
+import {
+  BRAND_PRESETS,
+  BRAND_STORAGE_KEY,
+  DEFAULT_BRAND_PRESET,
+  brandPrimary,
+  getBrandPreset,
+  isBrandPresetId,
+  type BrandPreset,
+  type BrandPresetId,
+} from '../config/brandPresets';
 
 type ThemeType = 'dark' | 'light';
 
 interface ThemeContextType {
   theme: ThemeType;
   toggleTheme: () => void;
+  /** 品牌主色 preset（只影响 brand token，不影响状态色） */
+  brand: BrandPresetId;
+  brandPreset: BrandPreset;
+  brandPresets: readonly BrandPreset[];
+  setBrand: (id: BrandPresetId) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeType>(() => {
-    const saved = localStorage.getItem('theme') as ThemeType;
-    return saved || 'dark';
+    const saved = localStorage.getItem('theme');
+    // 旧值只有 dark/light；其他脏值按默认 dark，不抛错。
+    return saved === 'light' ? 'light' : 'dark';
+  });
+
+  // 旧版本没有 theme-brand 键：读到 undefined 时回落 ocean，不迁移、不报错。
+  const [brand, setBrandState] = useState<BrandPresetId>(() => {
+    const saved = localStorage.getItem(BRAND_STORAGE_KEY);
+    return isBrandPresetId(saved) ? saved : DEFAULT_BRAND_PRESET;
   });
 
   useEffect(() => {
@@ -30,12 +52,32 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('theme', theme);
   }, [theme]);
 
+  // 品牌主色写进 CSS 变量，Tailwind 的 primary/bg-primary/text-primary 跟随。
+  // 状态色变量（--color-success/warning/error/info）不在此处改动。
+  useEffect(() => {
+    document.documentElement.style.setProperty('--color-primary', brandPrimary(brand, theme));
+    localStorage.setItem(BRAND_STORAGE_KEY, brand);
+  }, [brand, theme]);
+
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
+  const setBrand = (id: BrandPresetId) => {
+    if (isBrandPresetId(id)) setBrandState(id);
+  };
+
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+    <ThemeContext.Provider
+      value={{
+        theme,
+        toggleTheme,
+        brand,
+        brandPreset: getBrandPreset(brand),
+        brandPresets: BRAND_PRESETS,
+        setBrand,
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   );

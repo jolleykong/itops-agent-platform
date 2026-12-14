@@ -241,6 +241,8 @@
     "languageDesc": "Switch system interface language",
     "theme": "Theme",
     "themeDesc": "Switch dark/light mode",
+    "brandColor": "Brand color",
+    "brandColorDesc": "Switches primary color and light/dark only; status colors stay unchanged",
     "models": "AI Models",
     "backup": "Backup Management",
     "createBackup": "Create Backup",

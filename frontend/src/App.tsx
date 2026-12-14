@@ -6,6 +6,7 @@ import { AuthProvider } from './contexts/AuthContext';
 import { DataScopeProvider } from './shared/contexts/DataScopeContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { brandPrimary } from './config/brandPresets';
 import ErrorBoundary from './shared/components/ErrorBoundary';
 import ProtectedRoute from './shared/components/ProtectedRoute';
 import Layout from './shared/layouts/Layout';
@@ -33,13 +34,14 @@ function SuspenseRoute({ children }: { children: React.ReactNode }) {
 }
 
 function ThemedConfigProvider({ children }: { children: React.ReactNode }) {
-  const { theme } = useTheme();
+  const { theme, brand } = useTheme();
   return (
     <ConfigProvider
       theme={{
         algorithm: theme === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
         token: {
-          colorPrimary: '#3b82f6',
+          // 只切 brand 语义 token；状态色由 antd algorithm 默认派生，不覆盖。
+          colorPrimary: brandPrimary(brand, theme),
           borderRadius: 6,
         },
       }}

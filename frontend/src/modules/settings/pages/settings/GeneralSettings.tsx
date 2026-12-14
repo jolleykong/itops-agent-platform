@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 export default function GeneralSettings() {
   const { t, i18n } = useTranslation();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, brand, brandPresets, setBrand } = useTheme();
 
   return (
     <div className="space-y-4">
@@ -51,6 +51,34 @@ export default function GeneralSettings() {
             {theme === 'dark' ? '深色主题' : '浅色主题'}
           </span>
         </button>
+      </div>
+
+      <div className="flex items-center justify-between gap-4 p-4 bg-background rounded-lg">
+        <div>
+          <h4 className="font-medium text-text-primary">{t('settings.brandColor')}</h4>
+          <p className="text-sm text-text-secondary">{t('settings.brandColorDesc')}</p>
+        </div>
+        <div className="flex items-center gap-2" role="radiogroup" aria-label={t('settings.brandColor')}>
+          {brandPresets.map((preset) => {
+            const active = brand === preset.id;
+            const color = theme === 'dark' ? preset.dark : preset.light;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={preset.name}
+                title={`${preset.name}（${color}）`}
+                onClick={() => setBrand(preset.id)}
+                className={`w-7 h-7 rounded-full border-2 transition-transform ${
+                  active ? 'border-text-primary scale-110' : 'border-transparent hover:scale-105'
+                }`}
+                style={{ backgroundColor: color }}
+              />
+            );
+          })}
+        </div>
       </div>
     </div>
   );

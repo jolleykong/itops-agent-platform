@@ -241,6 +241,8 @@
     "languageDesc": "切换系统界面语言",
     "theme": "主题设置",
     "themeDesc": "切换深色/浅色模式",
+    "brandColor": "品牌主色",
+    "brandColorDesc": "只切换主色与明暗，不改变状态色（成功/警告/错误/信息）",
     "models": "AI模型",
     "backup": "备份管理",
     "createBackup": "创建备份",
