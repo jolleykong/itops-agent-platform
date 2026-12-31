@@ -21,6 +21,7 @@
 
 - 唯一事实源：任务状态 `docs/agent-state/tasks.json`；handoff `docs/handoffs/<task_id>.md`；回执 `docs/receipts/<task_id>.md`；目录/脚本见 `docs/README.md`。
 - OC 以服务模式（`opencode serve`）运行，DSH/Hermes 经 HTTP/ACP 通信，不驱动 TUI；同一 session 只允许一方发 prompt（否则 409）。
+- **模型固定（2026-12-31 用户要求）**：发给 OC 的会话/子会话**必须使用 DeepSeek Flash**（`opencode-go/deepseek-v4.1-flash`），**禁止 GLM 模型**；派单必须显式指定 model，不得依赖 server default。
 - handoff 必含：task_id/版本、目标与非目标、接口与行为契约、允许改的文件、定向测试 + 提交前 gate 命令、已知风险、待确认问题（短结构见 TOKEN_PLAYBOOK §2）。
 - OC 开工前回写"理解确认"（范围/拆分/歧义/预计改动），DSH 确认后大规模实现；完成后写回执（模板见 TOKEN_PLAYBOOK §7）。
 - 验证：OC 提交前必须跑 `.ops-secrets/prepush-gate.sh cipipe|cpops`（含全量）；DSH 不重复跑全量，只做静态复核 + 部署后 live/抽检。对外契约/安全边界/跨模块接口必须回 DSH；纯内部小修可 `OC-only` 闭环。
