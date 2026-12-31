@@ -1,7 +1,7 @@
 # ITOps 平台项目长期备注（workspace 级脱敏副本，2026-12-31 同步）
 
 > 本文件是 `.workbuddy/memory/MEMORY.md` 的 Git 副本（脱敏）；冲突以本地权威版为准。
-> 机械细节见本地 `.workbuddy/memory/MEMORY-details.md`，证据链在本地 `.workbuddy/memory/2026-*.md`。
+> 机械细节见本地 `.workbuddy/memory/MEMORY-details.md`；过程证据在本地 `.workbuddy/memory/`（旧日志 `.md.gz`，近期 `.md`）与 `archive/`。
 > 每次动手前先读根 `HANDOFF.md`：占用锁、git 基线、版本。不要在本目录写明文凭据。
 
 ## 0. 铁律（违反必出事）

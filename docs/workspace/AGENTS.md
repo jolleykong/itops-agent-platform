@@ -40,7 +40,7 @@
 - iTop OQL：不支持 `IS NULL`；`status != 'x'` 会连 NULL 排除；IP 字段 `managementip`；同步过滤 obsolete/`__DUP_`。
 - Oracle：MCP/node-oracledb 必须 Thick 客户端（Instant Client 23.26 + node 22.22.2）；破坏性操作前查执行计划与约束。
 - 同步写库分批并让出 event loop；生产用 MariaDB，SQLite 仅回滚。
-- 长期结论：`.workbuddy/memory/MEMORY.md`（40KB，按主题 grep 后读相关段，不默认整读；含生产凭据，不进 Git）；过程日志 `.workbuddy/memory/2026-*.md` 只追加。
+- 长期结论：`.workbuddy/memory/MEMORY.md`（20KB，按主题 grep 后读相关段，不默认整读；不进 Git，脱敏副本在 itops-fork/docs/workspace/）；过程日志 `.workbuddy/memory/2026-*.md`/旧 `.md.gz` 只追加，仅按需 zgrep。
 
 ## 称谓映射
 - `itop`/`iTop` → `projects/iTop`；`aiops`/`aitop`/`aiop` → `projects/itops-fork`。
